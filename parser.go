@@ -1,0 +1,145 @@
+package crawler
+
+import (
+	"bytes"
+	"encoding/xml"
+	"io"
+	"net/url"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/PuerkitoBio/goquery"
+)
+
+func parseDocument(b []byte) (*goquery.Document, error) {
+	return goquery.NewDocumentFromReader(bytes.NewReader(b))
+}
+
+type LinkParser struct {
+	FollowNofollow bool
+	ResourceTypes  []ResourceType
+}
+
+func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, error) {
+	doc, err := parseDocument(body)
+	if err != nil {
+		return nil, err
+	}
+	base, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	if href, ok := doc.Find("base[href]").First().Attr("href"); ok {
+		if u, e := url.Parse(href); e == nil {
+			base = base.ResolveReference(u)
+		}
+	}
+	types := append([]ResourceType{Link}, p.ResourceTypes...)
+	var out []ExtractedURL
+	seen := make(map[string]bool)
+	for _, kind := range types {
+		selector := map[ResourceType]string{
+			Link:  "a[href], link[rel=next], link[rel=prev], link[hreflang]",
+			Image: "img[src], img[data-src]", Script: "script[src], link[rel=modulepreload]",
+			Stylesheet:     "link[rel=stylesheet], link[type='text/css'], link[as=style]",
+			OpenGraphImage: "meta[property='og:image'], meta[property='twitter:image']",
+		}[kind]
+		if selector == "" {
+			continue
+		}
+		doc.Find(selector).Each(func(_ int, s *goquery.Selection) {
+			if kind == Link && !p.FollowNofollow && strings.Contains(strings.ToLower(s.AttrOr("rel", "")), "nofollow") {
+				return
+			}
+			var raw, text string
+			switch kind {
+			case Link:
+				raw, text = s.AttrOr("href", ""), s.Text()
+			case Image:
+				raw = s.AttrOr("src", "")
+				if raw == "" {
+					raw = s.AttrOr("data-src", "")
+				}
+			case Script:
+				raw = s.AttrOr("src", "")
+				if raw == "" {
+					raw = s.AttrOr("href", "")
+				}
+			case Stylesheet:
+				raw = s.AttrOr("href", "")
+			case OpenGraphImage:
+				raw = s.AttrOr("content", "")
+			}
+			if len(text) > 4000 {
+				text = text[:4000]
+				for !utf8.ValidString(text) {
+					text = text[:len(text)-1]
+				}
+			}
+			if raw == "" {
+				return
+			}
+			e := ExtractedURL{URL: raw, LinkText: text, ResourceType: kind}
+			u, parseErr := url.Parse(strings.TrimSpace(raw))
+			if parseErr != nil {
+				e.MalformedReason = parseErr.Error()
+			} else {
+				u = base.ResolveReference(u)
+				if u.Scheme != "http" && u.Scheme != "https" {
+					return
+				}
+				if u.Hostname() == "" {
+					e.MalformedReason = "missing hostname"
+				} else {
+					u.Fragment = ""
+					u.RawFragment = ""
+					e.URL = u.String()
+				}
+			}
+			key := e.URL + "|" + string(kind)
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, e)
+			}
+		})
+	}
+	return out, nil
+}
+
+type SitemapParser struct{}
+
+func (SitemapParser) ExtractURLs(body []byte, _ string) ([]ExtractedURL, error) {
+	d := xml.NewDecoder(bytes.NewReader(body))
+	var out []ExtractedURL
+	var parents []string
+	seen := make(map[string]bool)
+	for {
+		t, err := d.Token()
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch t := t.(type) {
+		case xml.StartElement:
+			if t.Name.Local == "loc" && len(parents) > 0 && (parents[len(parents)-1] == "url" || parents[len(parents)-1] == "sitemap") {
+				var raw string
+				if err := d.DecodeElement(&raw, &t); err != nil {
+					return nil, err
+				}
+				raw = strings.TrimSpace(raw)
+				if u, err := url.Parse(raw); err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") && !seen[raw] {
+					seen[raw] = true
+					out = append(out, ExtractedURL{URL: raw, ResourceType: Link})
+				}
+			} else {
+				parents = append(parents, t.Name.Local)
+			}
+		case xml.EndElement:
+			if len(parents) > 0 {
+				parents = parents[:len(parents)-1]
+			}
+		}
+	}
+}

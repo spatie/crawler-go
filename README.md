@@ -1,14 +1,14 @@
-# {{description}}
+# Crawl all links found on a website using Go
 
-[![Latest version](https://img.shields.io/github/v/release/{{owner}}/{{repository}}?style=flat-square)](https://github.com/{{owner}}/{{repository}}/releases)
-[![Tests](https://img.shields.io/github/actions/workflow/status/{{owner}}/{{repository}}/ci.yml?branch=main&style=flat-square)](https://github.com/{{owner}}/{{repository}}/actions/workflows/ci.yml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/{{owner}}/{{repository}}.svg)](https://pkg.go.dev/github.com/{{owner}}/{{repository}})
+[![Latest version](https://img.shields.io/github/v/release/spatie/crawler-go?style=flat-square)](https://github.com/spatie/crawler-go/releases)
+[![Tests](https://img.shields.io/github/actions/workflow/status/spatie/crawler-go/ci.yml?branch=main&style=flat-square)](https://github.com/spatie/crawler-go/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/spatie/crawler-go.svg)](https://pkg.go.dev/github.com/spatie/crawler-go)
 
-{{description}}
+Crawl websites concurrently, collect URLs and process responses with callbacks or observers. Customize scope, queues, link extraction, rendering and request handling.
 
 ## Support us
 
-[<img src="https://spatie.be/github-ad-image/{{repository}}.jpg" alt="Support Spatie's open source work" width="419px" />](https://spatie.be/github-ad-click/{{repository}})
+[<img src="https://spatie.be/github-ad-image/crawler-go.jpg" alt="Support Spatie's open source work" width="419px" />](https://spatie.be/github-ad-click/crawler-go)
 
 We invest a lot of resources into creating [best in class open source packages](https://spatie.be/open-source). You can support us by [buying one of our paid products](https://spatie.be/open-source/support-us).
 
@@ -16,23 +16,47 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Installation
 
-Requires Go 1.27 or newer. After the first release:
+Requires Go 1.27 or newer.
 
 ```sh
-go get github.com/{{owner}}/{{repository}}@v0.1.0
+go get github.com/spatie/crawler-go@v0.1.0
 ```
-
-During development, use `go work init . ../{{repository}}` from a neighboring application instead of committing a local `replace` directive.
 
 ## Usage
 
 ```go
-import "github.com/{{owner}}/{{repository}}"
+package main
 
-greeting := {{package_name}}.Greet("Freek")
+import (
+    "context"
+    "fmt"
+    "log"
+
+    "github.com/spatie/crawler-go"
+)
+
+func main() {
+    c, err := crawler.New("https://example.com", func(c *crawler.Config) {
+        c.Profile = crawler.InternalURLs{BaseURL: "https://example.com"}
+        c.MaxDepth = 3
+        c.Observers = []crawler.Observer{crawler.Callbacks{
+            OnCrawled: func(r *crawler.Response, p crawler.Progress) {
+                fmt.Printf("%s: %d\n", r.URL, r.Status)
+            },
+        }}
+    })
+    if err != nil {
+        log.Fatal(err)
+    }
+    if _, err := c.Start(context.Background()); err != nil {
+        log.Fatal(err)
+    }
+}
 ```
 
-See the [documentation](https://spatie.be/docs/{{repository}}/v1/introduction).
+Use `c.FoundURLs(ctx)` to collect successful and failed URLs, including their status, parent URL, depth and resource type. See the [documentation](https://spatie.be/docs/crawler-go/v1/introduction) and [Go port behavior notes](PARITY.md).
+
+Only crawl sites you trust or are authorized to crawl. By default, external links are in scope, just like the PHP package. This is not an SSRF firewall. Use a restrictive profile and network isolation for untrusted URLs. Review credential exposure before setting headers on a crawl that can leave your site.
 
 ## Testing
 
@@ -55,7 +79,7 @@ Please review [our security policy](SECURITY.md) on how to report security vulne
 ## Credits
 
 - [Freek Van der Herten](https://github.com/freekmurze)
-- [All Contributors](https://github.com/{{owner}}/{{repository}}/graphs/contributors)
+- [All Contributors](https://github.com/spatie/crawler-go/graphs/contributors)
 
 ## License
 

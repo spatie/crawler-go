@@ -1,6 +1,6 @@
 ---
 title: v1
-slogan: {{description_quoted}}
-githubUrl: https://github.com/{{owner}}/{{repository}}
+slogan: "Crawl all links found on a website using Go"
+githubUrl: https://github.com/spatie/crawler-go
 branch: main
 ---
