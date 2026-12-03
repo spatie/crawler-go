@@ -6,20 +6,25 @@ weight: 1
 The simplest way to start crawling is to use callbacks:
 
 ```go
-c, err := crawler.New("https://example.com", func(c *crawler.Config) {
-    c.Observers = []crawler.Observer{crawler.Callbacks{
-        OnCrawled: func(r *crawler.Response, p crawler.Progress) {
-            fmt.Printf("%s: %d\n", r.URL, r.Status)
-        },
-    }}
-})
-if err != nil {
-    return err
+func crawl(ctx context.Context) error {
+    reason, err := crawler.Crawl(ctx, "https://example.com", func(c *crawler.Config) {
+        c.Observers = []crawler.Observer{crawler.Callbacks{
+            OnCrawled: func(r *crawler.Response, p crawler.Progress) {
+                fmt.Printf("%s: %d\n", r.URL, r.Status)
+            },
+        }}
+    })
+    if err != nil {
+        return err
+    }
+    fmt.Println(reason)
+    return nil
 }
-reason, err := c.Start(ctx)
 ```
 
-`Start` blocks until the crawl and its workers finish. It returns a `FinishReason` and an error. Per-URL HTTP, network and rendering failures go to `OnFailed` rather than making `Start` fail. Queue, parser and handler errors stop the crawl and are returned. Cancellation returns `Interrupted` and the context error.
+Import `context`, `fmt` and `github.com/spatie/crawler-go`. `Crawl` combines `New` and `Start`, accepting the same configuration callbacks. Keep `New` when you need a reusable crawler or a queue that can resume across executions.
+
+`Crawl` blocks until the crawl and its workers finish. It returns a `FinishReason` and an error. Per-URL HTTP, network and rendering failures go to `OnFailed` rather than making `Crawl` fail. Queue, parser and handler errors stop the crawl and are returned. Cancellation returns `Interrupted` and the context error. Invalid constructor configuration also returns `Interrupted` and an error.
 
 The following callbacks are available in `Callbacks`:
 

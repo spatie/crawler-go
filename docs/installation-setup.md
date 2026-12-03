@@ -6,7 +6,7 @@ weight: 2
 This package can be installed with Go modules:
 
 ```sh
-go get github.com/spatie/crawler-go@v0.1.1
+go get github.com/spatie/crawler-go@v0.1.2
 ```
 
 Requires Go 1.27 or later. No additional setup is needed for HTTP crawling. PHP and Laravel are not required.

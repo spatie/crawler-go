@@ -17,6 +17,39 @@ import (
 	crawler "github.com/spatie/crawler-go"
 )
 
+func TestCrawl(t *testing.T) {
+	var visited []string
+	configure := func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Concurrency = 1
+		c.Client.Transport = crawler.FakeTransport{
+			"https://example.com/": {Body: `<a href="/next">Next</a>`},
+		}
+		c.Observers = []crawler.Observer{crawler.Callbacks{OnCrawled: func(r *crawler.Response, _ crawler.Progress) {
+			visited = append(visited, r.URL)
+		}}}
+	}
+	reason, err := crawler.Crawl(t.Context(), "https://example.com", configure, func(c *crawler.Config) { c.Limit = 1 })
+	if err != nil || reason != crawler.CrawlLimitReached || !reflect.DeepEqual(visited, []string{"https://example.com/"}) {
+		t.Fatalf("crawl = %s, %v, visited %v", reason, err, visited)
+	}
+	if reason, err := crawler.Crawl(t.Context(), "ftp://example.com"); reason != crawler.Interrupted || err == nil {
+		t.Fatalf("invalid URL = %s, %v", reason, err)
+	}
+	want := errors.New("handler failed")
+	reason, err = crawler.Crawl(t.Context(), "https://example.com", configure, func(c *crawler.Config) {
+		c.FulfilledHandler = func(context.Context, *crawler.Response, func() error) error { return want }
+	})
+	if reason != crawler.Interrupted || !errors.Is(err, want) {
+		t.Fatalf("handler error = %s, %v", reason, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if reason, err := crawler.Crawl(ctx, "https://example.com", configure); reason != crawler.Interrupted || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation = %s, %v", reason, err)
+	}
+}
+
 func newCrawler(t *testing.T, base string, configure func(*crawler.Config)) *crawler.Crawler {
 	t.Helper()
 	c, err := crawler.New(base, configure)

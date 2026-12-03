@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.2
+
+- Add `Crawl(ctx, url, options...)` to configure and start a crawl in one call.
+- Keep `New` and all configuration callbacks for reusable and resumable crawlers.
+- Simplify the getting-started examples.
+
 ## v0.1.1
 
 - Preserve query ordering, escape spelling and bare flags when no query defaults are configured.

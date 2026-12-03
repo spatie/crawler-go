@@ -86,6 +86,15 @@ func New(baseURL string, options ...func(*Config)) (*Crawler, error) {
 	return &Crawler{u.String(), cfg}, nil
 }
 
+// Crawl configures and starts a crawl. Use New to reuse a crawler or its queue.
+func Crawl(ctx context.Context, baseURL string, options ...func(*Config)) (FinishReason, error) {
+	c, err := New(baseURL, options...)
+	if err != nil {
+		return Interrupted, err
+	}
+	return c.Start(ctx)
+}
+
 func (c *Crawler) BaseURL() string { return c.baseURL }
 
 type crawlResult struct {

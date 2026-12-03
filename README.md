@@ -19,7 +19,7 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 Requires Go 1.27 or newer.
 
 ```sh
-go get github.com/spatie/crawler-go@v0.1.1
+go get github.com/spatie/crawler-go@v0.1.2
 ```
 
 ## Usage
@@ -33,7 +33,7 @@ import (
 )
 
 func crawl(ctx context.Context) error {
-    c, err := crawler.New("https://example.com", func(c *crawler.Config) {
+    _, err := crawler.Crawl(ctx, "https://example.com", func(c *crawler.Config) {
         c.Profile = crawler.InternalURLs{BaseURL: "https://example.com"}
         c.MaxDepth = 3
         c.Observers = []crawler.Observer{crawler.Callbacks{
@@ -42,15 +42,11 @@ func crawl(ctx context.Context) error {
             },
         }}
     })
-    if err != nil {
-        return err
-    }
-    _, err = c.Start(ctx)
     return err
 }
 ```
 
-Use `c.FoundURLs(ctx)` to collect successful and failed URLs, including their status, parent URL, depth and resource type. See the [documentation](https://spatie.be/docs/crawler-go/v1/introduction) and [Go port behavior notes](PARITY.md).
+`Crawl` accepts the same configuration callbacks as `New` and returns the finish reason and error from `Start`. Use `New` when you need a reusable crawler, a resumable queue or `c.FoundURLs(ctx)` to collect successful and failed URLs, including their status, parent URL, depth and resource type. See the [documentation](https://spatie.be/docs/crawler-go/v1/introduction) and [Go port behavior notes](PARITY.md).
 
 Requests preserve the original query encoding and order unless you configure `QueryParameters`. `InternalURLs.IncludeSubdomains` includes `www` as well as other subdomains.
 
