@@ -19,7 +19,7 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 Requires Go 1.27 or newer.
 
 ```sh
-go get github.com/spatie/crawler-go@v0.1.0
+go get github.com/spatie/crawler-go@v0.1.1
 ```
 
 ## Usage
@@ -55,6 +55,8 @@ func main() {
 ```
 
 Use `c.FoundURLs(ctx)` to collect successful and failed URLs, including their status, parent URL, depth and resource type. See the [documentation](https://spatie.be/docs/crawler-go/v1/introduction) and [Go port behavior notes](PARITY.md).
+
+Requests preserve the original query encoding and order unless you configure `QueryParameters`. `InternalURLs.IncludeSubdomains` includes `www` as well as other subdomains.
 
 Only crawl sites you trust or are authorized to crawl. By default, external links are in scope, just like the PHP package. This is not an SSRF firewall. Use a restrictive profile and network isolation for untrusted URLs. Review credential exposure before setting headers on a crawl that can leave your site.
 

@@ -29,14 +29,10 @@ func (p InternalURLs) ShouldCrawl(raw string) bool {
 	if host == base {
 		return true
 	}
-	if p.MatchWWW || p.IncludeSubdomains {
-		base, host = strings.TrimPrefix(base, "www."), strings.TrimPrefix(host, "www.")
-		if p.MatchWWW && base == host {
-			return true
-		}
-		return p.IncludeSubdomains && strings.HasSuffix(host, "."+base)
+	if p.MatchWWW && strings.TrimPrefix(base, "www.") == strings.TrimPrefix(host, "www.") {
+		return true
 	}
-	return false
+	return p.IncludeSubdomains && strings.HasSuffix(host, "."+strings.TrimPrefix(base, "www."))
 }
 
 // glob uses shell-style wildcards over the entire URL, including slashes.

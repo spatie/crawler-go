@@ -159,7 +159,7 @@ func TestHTTPRequestsRetriesRedirectsAndBodies(t *testing.T) {
 			fmt.Fprint(w, "User-agent: custom-bot\nDisallow: /private")
 		case "/":
 			http.SetCookie(w, &http.Cookie{Name: "session", Value: "yes"})
-			http.Redirect(w, r, "/dir/final?lang=nl", 302)
+			http.Redirect(w, r, "/dir/final?lang=nl", http.StatusFound)
 		case "/dir/final":
 			fmt.Fprint(w, `<a href="retry">Retry</a><a href="binary">Binary</a><a href="large">Large</a><a href="/private">Private</a>`)
 		case "/dir/retry":
@@ -419,6 +419,22 @@ func TestRequestTimeoutRetainsStatistics(t *testing.T) {
 	reason, err := c.Start(context.Background())
 	if err != nil || reason != crawler.Completed || !errors.Is(failure.Err, context.DeadlineExceeded) || failure.Response != nil || failure.Statistics.Duration <= 0 {
 		t.Fatalf("%s %v %+v", reason, err, failure)
+	}
+}
+
+func TestRequestsPreserveUnconfiguredQueryStrings(t *testing.T) {
+	const query = "z=first&a=a%20b&a=a+b&flag&signature=%2f"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != query {
+			t.Errorf("query = %q, want %q", r.URL.RawQuery, query)
+		}
+		fmt.Fprint(w, "page")
+	}))
+	defer server.Close()
+	c := newCrawler(t, server.URL+"/?"+query, func(c *crawler.Config) { c.IgnoreRobots = true })
+	urls, err := c.FoundURLs(t.Context())
+	if err != nil || len(urls) != 1 || urls[0].Status != http.StatusOK {
+		t.Fatalf("URLs = %v, error = %v", urls, err)
 	}
 }
 

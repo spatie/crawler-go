@@ -79,11 +79,13 @@ func (c *Crawler) request(ctx context.Context, u CrawlURL) (*Response, error) {
 	if req.Header.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", c.config.UserAgent)
 	}
-	query := req.URL.Query()
-	for k, v := range c.config.QueryParameters {
-		query[k] = append([]string(nil), v...)
+	if len(c.config.QueryParameters) > 0 {
+		query := req.URL.Query()
+		for k, v := range c.config.QueryParameters {
+			query[k] = append([]string(nil), v...)
+		}
+		req.URL.RawQuery = query.Encode()
 	}
-	req.URL.RawQuery = query.Encode()
 	started := time.Now()
 	stats := TransferStatistics{}
 	var mu sync.Mutex

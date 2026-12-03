@@ -54,6 +54,7 @@ func TestInternalProfile(t *testing.T) {
 		{false, false, "https://www.example.com", false},
 		{true, false, "https://www.example.com", true},
 		{false, true, "https://blog.example.com", true},
+		{false, true, "https://www.example.com", true},
 		{true, true, "https://evil-example.com", false},
 		{true, true, "https://example.com.evil.com", false},
 	} {

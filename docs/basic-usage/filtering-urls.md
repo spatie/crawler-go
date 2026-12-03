@@ -15,7 +15,7 @@ c.Profile = crawler.InternalURLs{
 }
 ```
 
-Without the two booleans, only the same hostname matches. Schemes and ports do not affect hostname matching. `MatchWWW` treats `example.com` and `www.example.com` as equivalent in both directions. `IncludeSubdomains` strips `www.` before checking subdomains, so `blog.example.com` matches a base of `www.example.com`. Hostname comparisons are case-insensitive.
+Without the two booleans, only the same hostname matches. Schemes and ports do not affect hostname matching. `MatchWWW` treats `example.com` and `www.example.com` as equivalent in both directions. `IncludeSubdomains` includes `www.example.com` and `blog.example.com` for a base of `example.com`. It strips `www.` from the base before checking subdomains, so `blog.example.com` also matches a base of `www.example.com`. Hostname comparisons are case-insensitive.
 
 ## Inline filtering
 

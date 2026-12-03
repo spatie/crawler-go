@@ -74,7 +74,9 @@ The jar applies domain, path and secure-cookie rules. Set `Client.Jar = nil` to 
 c.QueryParameters.Set("language", "nl")
 ```
 
-Defaults overwrite existing values with the same key, including on robots.txt requests. They do not change stored queue identities and are not reattached to redirect targets. Other query keys are preserved. Go's `url.Values.Encode` sorts outgoing query keys. Use headers rather than query strings for secrets where possible.
+Without query defaults, requests preserve the original query string, including key order, escape spelling and bare flags. This matters for signed URLs.
+
+Defaults overwrite existing values with the same key, including on robots.txt requests. They do not change stored queue identities and are not reattached to redirect targets. Other query keys are preserved, but configuring defaults re-encodes the entire query with Go's `url.Values.Encode`, which sorts keys. Use headers rather than query strings for secrets where possible.
 
 ## Retrying failed requests
 
