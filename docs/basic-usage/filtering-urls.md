@@ -15,7 +15,13 @@ c.Profile = crawler.InternalURLs{
 }
 ```
 
-Without the two booleans, only the same hostname matches. Schemes and ports do not affect hostname matching. `MatchWWW` treats `example.com` and `www.example.com` as equivalent in both directions. `IncludeSubdomains` includes `www.example.com` and `blog.example.com` for a base of `example.com`. It strips `www.` from the base before checking subdomains, so `blog.example.com` also matches a base of `www.example.com`. Hostname comparisons are case-insensitive.
+### Matching www and non-www
+
+By default, `InternalURLs` treats `example.com` and `www.example.com` as different hosts. Set `MatchWWW` to true to treat them as equivalent. This works in both directions.
+
+### Combining MatchWWW and IncludeSubdomains
+
+Both options can be used together. `IncludeSubdomains` strips `www.` before checking subdomains, so `blog.example.com` also matches a base URL of `www.example.com`.
 
 ## Inline filtering
 
@@ -39,7 +45,7 @@ func (MyProfile) ShouldCrawl(raw string) bool {
 }
 ```
 
-Set `c.Profile = MyProfile{}`. The default is `AllURLs{}`. Profiles run before adding discoveries and again before scheduling resumed URLs. They run on the scheduler and should not block.
+Set `c.Profile = MyProfile{}` to use your profile. The built-in `AllURLs` profile crawls all URLs, including external sites, and is the default. Use `InternalURLs` for the same host, with `IncludeSubdomains` for its subdomains.
 
 ## Always crawl and never crawl
 
@@ -48,8 +54,8 @@ c.AlwaysCrawl = []string{"https://cdn.example.com/*"}
 c.NeverCrawl = []string{"*/admin/*", "*/tmp/*"}
 ```
 
-Patterns match the full URL. `*` matches any characters including slashes and `?` matches one character. Unlike PHP's `fnmatch`, bracket character classes and backslash escapes are not supported.
+`AlwaysCrawl` patterns bypass both the crawl profile and robots.txt rules. This is useful for checking external assets while keeping the crawl scoped to your own site.
 
-Always-crawl wins over never-crawl, the profile and robots.txt. It does not bypass depth limits, document noindex/nofollow, HTTP(S) validation, timeouts or response limits.
+`NeverCrawl` patterns block matching URLs from being added to the queue. When a URL matches both lists, `AlwaysCrawl` wins.
 
-Only crawl sites you trust or are authorized to crawl. Profiles do not check redirect hops, DNS answers or browser subresources. They are not an SSRF boundary. Use network isolation for hostile input. Headers and query defaults apply to every initial request, including external URLs, so restrict scope before adding credentials.
+Go patterns support `*` for any characters and `?` for one character. Unlike PHP's `fnmatch`, bracket character classes and backslash escapes are not supported.

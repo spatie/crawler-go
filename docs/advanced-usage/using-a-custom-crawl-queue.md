@@ -14,7 +14,7 @@ When crawling a site, the crawler stores URLs in a queue. The default is `Memory
 - Strip trailing slashes except the root slash
 - Remove empty query strings and fragments
 
-Query ordering, path case and non-default ports remain significant. Original URLs are preserved for HTTP requests and observer notifications. First discovery wins, including its parent, text, depth and resource type. A custom queue should use the same helper if it wants the same URL identity rules.
+The original URL is preserved for HTTP requests and observer notifications. Only the deduplication key uses the normalized form. Consider using `URLKey` in custom queues to avoid duplicate requests.
 
 ## Required operations
 
@@ -30,8 +30,8 @@ type Queue interface {
 }
 ```
 
-`Add` inserts only unseen identities and preserves terminal identities for deduplication. `Claim` atomically reserves one pending URL, returning false when none remains. `Complete` makes a claim terminal. `Release` returns it to pending after cancellation. `Counts` reports total found, pending including active, and processed. `Elapsed` and `AddElapsed` persist cumulative execution time.
+For very large sites, you may want to store the queue elsewhere, for example in a database. Set `Config.Queue` to your implementation.
 
-Set `Config.Queue` to your implementation. Queue methods run only on the scheduler, not in HTTP workers. Backend errors stop the crawl and are returned. The built-in queue rejects completion or release of an unclaimed URL.
+`Add` stores unseen URLs. `Claim` reserves a pending URL, `Complete` marks it processed, and `Release` returns it to pending. `Counts` supplies [progress statistics](/docs/crawler-go/v1/basic-usage/tracking-progress). `Elapsed` and `AddElapsed` keep track of total crawl time.
 
-A persistent implementation owns locking, crash recovery, atomic operations and storage lifecycle. Only one scheduler may own a queue at once. Context cancellation waits for HTTP workers before releasing unfinished claims, but cannot cancel a blocking queue method. Queue completion, discovery insertion and result output are separate operations, not an atomic durable transaction.
+Only one crawl may use a queue at a time. A persistent implementation is responsible for recovering unfinished claims after a process crash.

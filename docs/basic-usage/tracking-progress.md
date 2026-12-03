@@ -1,6 +1,6 @@
 ---
 title: Tracking progress
-weight: 7
+weight: 6
 ---
 
 The crawler provides real-time progress through `Progress` and reports why a crawl stopped through `FinishReason`.
@@ -17,9 +17,7 @@ Every `Crawled`, `Failed` and `Finished` callback receives these values:
 | `URLsFound` | Total unique URLs accepted into the queue |
 | `URLsPending` | Queued and in-flight URLs not completed yet |
 
-Queue counts survive resume. Success and failure counters cover the current execution. A noindex response consumes a crawl attempt and can contribute links, but does not increment `URLsCrawled`. Malformed discoveries increment failures without entering the queue, so these counters are not a queue accounting identity.
-
-Progress in a response callback precedes adding that response's discoveries. Final progress includes them. Callbacks run serially, so you can keep application counters without a mutex if nothing outside the crawl accesses them concurrently.
+Success and failure counters cover the current execution. Queue counts survive when you resume a crawl.
 
 ## FinishReason
 
@@ -30,7 +28,7 @@ Progress in a response callback precedes adding that response's discoveries. Fin
 | `TimeLimitReached` | A total or per-execution time limit was reached |
 | `Interrupted` | Context cancellation, a stop callback, or a returned crawl error |
 
-Reaching a count limit reports that reason even if the last scheduled URL happened to empty the queue. `Completed` does not mean every URL succeeded. Check failures and the error returned by `Start`.
+The `OnFinished` callback also receives the finish reason. `Completed` means no work remains, not that every URL succeeded.
 
 ## Using progress in observers
 

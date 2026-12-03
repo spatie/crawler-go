@@ -7,7 +7,7 @@ By default, the crawler continues until it has crawled every page it can find. T
 
 ## Crawl depth
 
-Set `Config.MaxDepth = 2` to limit how deep the crawler goes. Depth 0 fetches only the start URL. Depth 1 also fetches its direct links. The default -1 is unlimited. URLs at the maximum depth are fetched, but their children are not queued. First discovery wins, which need not be the shortest path during a concurrent crawl.
+You can limit how deep the crawler goes with `Config.MaxDepth`. A depth of 0 means only the start URL is crawled. A depth of 1 also includes pages it links to, and so on. The default is -1, meaning unlimited.
 
 ## Crawl and time limits
 
@@ -18,7 +18,7 @@ Set `Config.MaxDepth = 2` to limit how deep the crawler goes. Depth 0 fetches on
 | `TimeLimit` | Maximum elapsed time across executions using the same queue |
 | `TimeLimitPerExecution` | Maximum elapsed time in this execution |
 
-Limits default to -1. Zero is a real limit. Durations use `time.Duration`, not integer seconds. When limits combine, the tighter remaining budget wins.
+Limits default to -1, meaning unlimited. Zero stops the crawl immediately. Durations use `time.Duration` rather than integer seconds.
 
 ## Using the total crawl limit
 
@@ -28,9 +28,11 @@ c.Limit = 10
 c.LimitPerExecution = 5
 ```
 
-Reusing `queue` processes up to five URLs on the first execution, up to five on the second, and no more after the total reaches ten. Every claimed job reserves its slot before it starts, so concurrency does not overshoot the configured limit. Retries are part of one job.
+Reusing `queue` processes up to five URLs on the first execution, up to five on the second, and no more after the total reaches ten.
 
-Successful requests, failures and noindex responses consume slots. URLs refused before fetching do not consume this execution's slots. The total budget on a resumed queue uses its processed count, including entries skipped after a policy change. Cancelled unfinished claims return to pending and can be attempted again.
+## Using the current crawl limit
+
+Set `LimitPerExecution` without a total `Limit` to process a fixed number of URLs with each execution. This is useful when [crawling across requests](/docs/crawler-go/v1/advanced-usage/crawling-across-requests).
 
 ## Using time limits
 
@@ -40,6 +42,8 @@ c.TimeLimit = time.Minute
 c.TimeLimitPerExecution = 30 * time.Second
 ```
 
-Elapsed time includes initialization, callbacks, retries and delays. The queue stores it after `Start` returns. A process crash can lose the latest execution's elapsed time. Limits cancel in-flight HTTP work and return unfinished claims to pending. They do not wait for requests to finish normally. Custom transports and renderers must honor context cancellation, and blocking callbacks can delay shutdown.
+`TimeLimit` sets the maximum execution time across all executions. `TimeLimitPerExecution` sets it for a single crawl. Reaching a time limit cancels in-flight requests and leaves unfinished URLs pending.
 
-Combine count, depth and time limits as needed. See [crawling across requests](/docs/crawler-go/v1/advanced-usage/crawling-across-requests) for storing the queue.
+## Combining limits
+
+All limits can be combined to control the crawler. When a limit is reached, `Start` returns the corresponding [finish reason](/docs/crawler-go/v1/basic-usage/tracking-progress).

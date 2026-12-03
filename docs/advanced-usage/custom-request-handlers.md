@@ -3,7 +3,7 @@ title: Custom request handlers
 weight: 3
 ---
 
-The crawler uses fulfilled and failed handlers to process HTTP results. You can replace either with a function that receives a `next` callback for built-in processing. This replaces PHP subclassing at the actual execution boundary.
+The crawler uses two handlers to process HTTP results, one for fulfilled requests and one for failed requests. You can replace these with your own functions to customize how responses and errors are processed.
 
 ## Custom fulfilled handler
 
@@ -14,7 +14,7 @@ c.FulfilledHandler = func(ctx context.Context, r *crawler.Response, next func() 
 }
 ```
 
-The handler runs after fetching and optional rendering, before observer notifications and extraction. It can change body or headers, call `next` to retain normal behavior, or omit `next` to replace that behavior entirely. Omitting it suppresses built-in successful notifications and discoveries. Do not change URL identity or discovery metadata. Call `next` at most once.
+Call `next` once to keep the normal observer notifications and link extraction, or omit it to replace that processing.
 
 ## Custom failed handler
 
@@ -26,6 +26,4 @@ c.FailedHandler = func(ctx context.Context, f crawler.Failure, next func()) erro
 }
 ```
 
-Failures include the original error and a bounded response when available. For HTTP failures, use `errors.As` with `*crawler.HTTPError` to inspect the status. A failed handler cannot turn a failure into a retry. Configure retries on `Config` or use a custom transport.
-
-Both handlers run serially on the scheduler and can return an error to stop the crawl. Other unfinished claims are released before `Start` returns. The handled URL is already terminal in the queue. Keep durable result storage separate from queue completion. There is no exactly-once guarantee between a handler, checkpoint and application output.
+Failures include the original error and a response when available. Both handlers can return an error to stop the crawl.

@@ -5,15 +5,15 @@ weight: 1
 
 ## Concurrency
 
-To improve crawl speed, the package concurrently fetches 10 URLs by default. Set `Config.Concurrency = 1` to crawl sequentially. The value must be positive. It bounds active HTTP jobs, including retry waits and rendering. Parsing and callbacks run on the scheduler.
+To improve the speed of the crawl, the package concurrently crawls 10 URLs by default. You can change this using `Config.Concurrency`. Set it to 1 to crawl sequentially.
 
 ## Request delay
 
-By default, there is no delay between responses. Set `Config.Delay = 150 * time.Millisecond` to pause after handling each result. Already-running requests can still finish during the pause. This is a response-processing delay, not a strict per-host request-start rate limit.
+By default, there is no delay. If you get rate limited when crawling too aggressively, set `Config.Delay = 150 * time.Millisecond` to pause after handling each result. Already-running requests can still finish during the pause.
 
 ## Throttling
 
-A `Throttle` takes precedence over `Delay`. `RecordResponseTime` receives the final HTTP attempt's duration. `Wait(ctx)` runs after each handled result and should honor cancellation. Instances belong to one active crawl.
+For more control over request pacing, you can use a `Throttle`. When set, it takes precedence over `Delay`.
 
 ### Fixed delay
 
@@ -31,11 +31,11 @@ if err != nil {
 c.Throttle = throttle
 ```
 
-The delay is the average of the current delay and response latency, clamped to the bounds. The initial delay is the minimum. Invalid bounds return an error.
+The adaptive throttle adjusts the delay based on how fast the server responds. The delay is the average of the current delay and response latency, clamped to the configured bounds.
 
 ### Custom throttle
 
-Implement `Wait(context.Context) error` and `RecordResponseTime(time.Duration)`. Return errors instead of silently swallowing cancellation.
+You can create your own throttle by implementing `Wait(context.Context) error` and `RecordResponseTime(time.Duration)`.
 
 ## Default scheme
 

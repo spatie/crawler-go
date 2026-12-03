@@ -16,8 +16,8 @@ if err != nil {
 urls, err := c.FoundURLs(ctx)
 ```
 
-This returns a slice of `CrawledURL` values. Each has `URL`, `Status`, `FoundOnURL`, `LinkText`, `Depth` and `ResourceType`. A failure has its HTTP status when available, or 0 for network and malformed-URL failures. Failed URLs retain their real depth.
+This returns a slice of `CrawledURL` values. Each has `URL`, `Status`, `FoundOnURL`, `LinkText`, `Depth` and `ResourceType`.
 
-`ResourceType` defaults to `Link`. When you enable [resource extraction](/docs/crawler-go/v1/configuring-the-crawler/extracting-resources), results include the resource type for each discovered asset. Deduplication is by normalized URL, not resource type. First discovery wins.
+The `ResourceType` field defaults to `Link`. When you enable [resource extraction](/docs/crawler-go/v1/configuring-the-crawler/extracting-resources), collected URLs include the appropriate resource type for each discovered asset.
 
-Any observers you've registered will still be called alongside URL collection. Collection retains all result URLs in memory, but not their response bodies. For large crawls, save each response through an observer instead.
+Any observers or callbacks you've registered will still be called alongside URL collection.

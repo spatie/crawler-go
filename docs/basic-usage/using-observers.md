@@ -33,4 +33,4 @@ c.Observers = []crawler.Observer{
 }
 ```
 
-All observers run serially in registration order. `OnWillCrawl` runs before scheduling a URL's first attempt, not once per retry. Failures carry discovery metadata and, when available, an HTTP response and transfer statistics. Observers are notification hooks, not durable output acknowledgements. Save results separately from crawl checkpoints.
+All observers are notified of every crawl event, in the order they were added. You can combine observer types with callbacks.

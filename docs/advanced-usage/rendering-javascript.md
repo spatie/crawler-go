@@ -3,11 +3,29 @@ title: JavaScript rendering
 weight: 1
 ---
 
-By default, the crawler will not execute JavaScript. Configure a `Renderer` to enable it. Renderers run concurrently with HTTP jobs, after a successful, nonempty, MIME-allowed response. They must be safe for concurrent use and honor context cancellation.
+By default, the crawler will not execute JavaScript. Configure a `Renderer` to enable it.
+
+## Configuring Browsershot
+
+The Go crawler does not automatically start Browsershot. You can use [Browsershot Go](https://github.com/spatie/browsershot-go) through `RendererFunc`:
+
+```go
+func crawl(ctx context.Context) error {
+    _, err := crawler.Crawl(ctx, "https://example.com", func(c *crawler.Config) {
+        c.Renderer = crawler.RendererFunc(func(ctx context.Context, u string) ([]byte, error) {
+            html, err := browsershot.URL(u).BodyHTML(ctx)
+            return []byte(html), err
+        })
+    })
+    return err
+}
+```
+
+Install Browsershot's Node.js, Puppeteer and Chrome dependencies before using this renderer.
 
 ## Using Cloudflare Browser Rendering
 
-`CloudflareRenderer` sends a POST request with `{"url": "..."}` to a compatible gateway and expects JSON with a `content` field containing rendered HTML. This matches PHP's gateway contract, not every Cloudflare API endpoint:
+The `CloudflareRenderer` sends a POST request with the URL and expects a JSON response containing a `content` field with the rendered HTML. Use a gateway with this response format:
 
 ```go
 c.Renderer = crawler.CloudflareRenderer{
@@ -17,11 +35,7 @@ c.Renderer = crawler.CloudflareRenderer{
 }
 ```
 
-The default HTTP timeout is 10 seconds. `MaxResponseSize` limits the JSON envelope and defaults to 2 MiB. Non-2xx responses, invalid JSON and oversized envelopes return errors. The crawler reports rendering errors as per-URL failures while retaining the original response metadata.
-
-## Configuring a local browser
-
-Unlike PHP, Go does not install or automatically start Browsershot. Adapt a browser library using `RendererFunc`, or implement `Renderer` directly. Keep the browser dependency and its process lifecycle in your application. This keeps plain HTTP users free of browser dependencies and avoids requiring PHP or Node just to crawl links.
+You can pass a custom HTTP client to the renderer through its `Client` field.
 
 ## Custom renderers
 
@@ -31,14 +45,8 @@ c.Renderer = crawler.RendererFunc(func(ctx context.Context, u string) ([]byte, e
 })
 ```
 
-Here `renderHTML` is your application's browser or remote-service call. It must bound its allocations and honor the context. Configure its own request timeout or put a deadline on the crawl context. The crawler truncates returned HTML to `MaxResponseSize`, but cannot undo memory allocated by a renderer.
-
-HTTP status, final URL, redirects and transfer statistics remain those of the initial HTTP fetch. Rendered content supplies DOM parsing, document robots directives and discovered links. If the browser navigates elsewhere, that new location is not automatically represented by `FinalURL`.
+Here `renderHTML` is your application's browser or remote-service call. You can also implement `Render(context.Context, string) ([]byte, error)` on a type. Renderers must support concurrent calls and context cancellation.
 
 ## Disabling JavaScript execution
 
-Leave `Config.Renderer` nil. Configuration is fixed before a crawl starts. To change settings, create a new crawler, optionally reusing its queue.
-
-## Browser safety
-
-Only render trusted sites or use a network-isolated browser service. Scripts, frames, WebSockets and subresources can reach the browser host's network. A crawl profile is not a browser firewall. Keep Chromium's sandbox enabled, and do not forward crawl credentials to unrelated origins. The remote service owns browser authentication, sandboxing and network isolation.
+Leave `Config.Renderer` nil to disable JavaScript execution. Only render trusted sites, or use a browser service with restricted network access.

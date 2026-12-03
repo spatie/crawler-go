@@ -33,14 +33,16 @@ c.Parser = crawler.LinkParser{ResourceTypes: []crawler.ResourceType{
 
 ## Resource types in observers
 
-Successes expose `r.ResourceType`. Failures expose `f.ResourceType`, `f.FoundOnURL`, `f.LinkText` and `f.Depth`. Broken images with 404 responses go through `OnFailed`, not `OnCrawled`. When collecting URLs, each `CrawledURL` also has its resource type.
-
-Assets share the crawl's profile, robots checks and limits. External CDN assets may need an always-crawl rule or a wider profile. Deduplication is by URL, so the first resource type found wins. CSS imports, image srcset and arbitrary browser subresources are not discovered.
+When using observers, the resource type is available through `Response.ResourceType`. Failed requests expose it through `Failure.ResourceType`.
 
 ## Base href support
 
-Links and resources respect the first parsable `<base href>`. Relative URLs otherwise resolve against the final HTTP URL after redirects. Fragments are removed and dot segments are resolved.
+Links and resources respect the `<base href>` tag. If a page contains `<base href="https://example.com/assets/">`, relative URLs resolve against that base instead of the page URL.
 
 ## Malformed URLs
 
-Malformed HTTP references produce `Failure` notifications with the raw URL and a diagnostic error. They do not suppress the containing page or enter the queue. Within one document, references deduplicate by URL and resource type. Non-HTTP references are ignored. Link text is capped at 4000 UTF-8 bytes.
+When the crawler encounters a malformed URL, such as `href="https:///invalid"`, it reports it through `OnFailed` or your observer. The error contains the reason the URL could not be parsed.
+
+## Resource types in collected URLs
+
+When using `FoundURLs`, each `CrawledURL` includes its resource type.

@@ -14,9 +14,7 @@ if errors.Is(err, context.Canceled) {
 }
 ```
 
-Import `context`, `os`, `os/signal`, `syscall` and `errors`. Adapt signals for your target platform. A cancellation stops new scheduling, cancels in-flight HTTP requests and releases unfinished claims to pending. `OnFinished` receives `Interrupted`, and `Start` returns `Interrupted` with the context error. It returns only after workers stop.
-
-Custom renderers and transports must honor context cancellation. A callback or queue method that blocks can delay shutdown. SIGKILL and process crashes cannot run cleanup.
+Import `context`, `os`, `os/signal`, `syscall` and `errors`. Cancellation stops new requests and cancels those in flight. Unfinished URLs return to pending. `OnFinished` receives `Interrupted`, and `Start` returns that reason with the context error.
 
 For a graceful stop that lets in-flight requests finish, configure `ShouldStop`:
 
@@ -26,6 +24,6 @@ c.ShouldStop = func(p crawler.Progress) bool {
 }
 ```
 
-The callback is checked before scheduling each next request. It stops scheduling but drains active results, records their discoveries and finishes with `Interrupted` and no error. It can overshoot a progress threshold by the number of in-flight requests. Use count limits for a strict attempt cap.
+This stops scheduling new requests, lets in-flight requests finish and returns `Interrupted` without an error. Use count limits when you need a strict attempt cap.
 
-After `Start` returns, save the queue to resume later. The library never replaces or restores your application's signal handlers.
+This is useful when [crawling across requests](/docs/crawler-go/v1/advanced-usage/crawling-across-requests). After `Start` returns, save the queue to resume later.

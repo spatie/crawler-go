@@ -20,7 +20,9 @@ Use this in the configuration callback passed to `New`, then call `Start` or `Fo
 
 ## How faking works
 
-The fake replaces the HTTP transport. Unmatched URLs return 404 and never access the network. Missing robots.txt also returns 404, which means no restrictions. Keys use `URLKey` normalization, including trailing slashes. Do not register conflicting normalized keys. Fakes are immutable during a crawl.
+The fake replaces the HTTP transport with responses from the map you provided. URLs not found in the map return a 404 response. It normalizes URLs, including trailing slashes. Missing robots.txt returns 404, which means no restrictions.
+
+## Faking with custom status codes and headers
 
 The default fake status is 200 with `text/html`. Set `Status`, `Header` or `Err` for other responses:
 
@@ -34,10 +36,8 @@ c.Client.Transport = crawler.FakeTransport{
 }
 ```
 
-Unlike the PHP fake, HTTP 4xx/5xx still go through `OnFailed`, just as real requests do. The real `http.Client` handles fake redirects and cookie jars. Fakes do not produce network phase timings. Use `httptest.Server` for real redirect, timeout, cookie, retry and cancellation tests.
+HTTP 4xx and 5xx responses go through `OnFailed`, just as real requests do.
 
 ## Testing limits and finish reasons
 
 Set `MaxDepth = 1` to fetch the start URL and its direct links, but not grandchildren. Set `Limit = 1` and assert that `Start` returns `CrawlLimitReached`. `OnFinished` receives the same reason and final `Progress`.
-
-Run the package tests and examples with `go test -race ./...`. Use `go vet ./...`, `go mod tidy -diff` and `go mod verify` for the remaining checks.

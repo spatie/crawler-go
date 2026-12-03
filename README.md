@@ -4,7 +4,7 @@
 [![Tests](https://img.shields.io/github/actions/workflow/status/spatie/crawler-go/ci.yml?branch=main&style=flat-square)](https://github.com/spatie/crawler-go/actions/workflows/ci.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/spatie/crawler-go.svg)](https://pkg.go.dev/github.com/spatie/crawler-go)
 
-Crawl websites concurrently, collect URLs and process responses with callbacks or observers. Customize scope, queues, link extraction, rendering and request handling.
+This package lets you crawl links on a website. You can use callbacks or observers to process each page as it is crawled.
 
 ## Support us
 
@@ -46,9 +46,7 @@ func crawl(ctx context.Context) error {
 }
 ```
 
-`Crawl` accepts the same configuration callbacks as `New` and returns the finish reason and error from `Start`. Use `New` when you need a reusable crawler, a resumable queue or `c.FoundURLs(ctx)` to collect successful and failed URLs, including their status, parent URL, depth and resource type. See the [documentation](https://spatie.be/docs/crawler-go/v1/introduction) and [Go port behavior notes](PARITY.md).
-
-Requests preserve the original query encoding and order unless you configure `QueryParameters`. `InternalURLs.IncludeSubdomains` includes `www` as well as other subdomains.
+Use `New` when you need to collect the found URLs or resume a crawl. See the [documentation](https://spatie.be/docs/crawler-go/v1/introduction).
 
 Only crawl sites you trust or are authorized to crawl. By default, external links are in scope, just like the PHP package. This is not an SSRF firewall. Use a restrictive profile and network isolation for untrusted URLs. Review credential exposure before setting headers on a crawl that can leave your site.
 

@@ -42,8 +42,6 @@ if err != nil {
 _, err = c.Start(ctx)
 ```
 
-Store `json.Marshal(queue)` again after the execution. The queue preserves original discoveries, processed identities and elapsed time. It does not store headers, credentials, filters or results. Reapply desired settings and keep a queue associated with its original seed in your application.
+Store the queue again after each execution. The crawler continues based on the URLs and elapsed time in that queue. Passing a new queue starts a new crawl, without the previous crawl's limits.
 
-Do not serialize or share a queue during an active crawl. Save it only after `Start` has returned and workers have stopped. Interrupted claims are pending again. The JSON decoder also recovers saved active entries as pending. Only one execution can own a queue at once.
-
-In-memory JSON checkpoints are snapshots, not crash-safe transactions. A process crash before saving loses progress since the previous snapshot and may repeat requests and output. Queue completion and application output are not one transaction. Use a custom persistent queue if you need different durability, and make output idempotent.
+Only serialize the queue after `Start` returns. Reapply your headers, filters and other configuration when creating the next crawler. These settings are not stored in the queue.

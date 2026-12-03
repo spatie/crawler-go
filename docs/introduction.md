@@ -24,9 +24,20 @@ func crawl(ctx context.Context) error {
 
 Import `context`, `fmt` and `github.com/spatie/crawler-go`. Examples return errors to the caller and use its context for cancellation.
 
-`Crawl` accepts every configuration callback supported by `New`. Keep a crawler from `New` when you need to resume it or collect all URLs with `c.FoundURLs(ctx)`. Configure `InternalURLs` and `MaxDepth` to restrict the crawl. Observers still run during collection.
+Or collect all URLs on a site:
 
-Start with [installation and setup](/docs/crawler-go/v1/installation-setup), then [your first crawl](/docs/crawler-go/v1/basic-usage/starting-your-first-crawl).
+```go
+func collectURLs(ctx context.Context) ([]crawler.CrawledURL, error) {
+    c, err := crawler.New("https://example.com", func(c *crawler.Config) {
+        c.Profile = crawler.InternalURLs{BaseURL: "https://example.com"}
+        c.MaxDepth = 3
+    })
+    if err != nil {
+        return nil, err
+    }
+    return c.FoundURLs(ctx)
+}
+```
 
 ## We got badges
 
