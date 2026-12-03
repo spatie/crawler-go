@@ -25,17 +25,14 @@ go get github.com/spatie/crawler-go@v0.1.1
 ## Usage
 
 ```go
-package main
-
 import (
     "context"
     "fmt"
-    "log"
 
     "github.com/spatie/crawler-go"
 )
 
-func main() {
+func crawl(ctx context.Context) error {
     c, err := crawler.New("https://example.com", func(c *crawler.Config) {
         c.Profile = crawler.InternalURLs{BaseURL: "https://example.com"}
         c.MaxDepth = 3
@@ -46,11 +43,10 @@ func main() {
         }}
     })
     if err != nil {
-        log.Fatal(err)
+        return err
     }
-    if _, err := c.Start(context.Background()); err != nil {
-        log.Fatal(err)
-    }
+    _, err = c.Start(ctx)
+    return err
 }
 ```
 

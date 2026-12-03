@@ -10,20 +10,23 @@ Because the crawler can use a JavaScript renderer, it can crawl JavaScript rende
 Here's a quick example:
 
 ```go
-c, err := crawler.New("https://example.com", func(c *crawler.Config) {
-    c.Observers = []crawler.Observer{crawler.Callbacks{
-        OnCrawled: func(r *crawler.Response, p crawler.Progress) {
-            fmt.Printf("%s: %d\n", r.URL, r.Status)
-        },
-    }}
-})
-if err != nil {
+func crawl(ctx context.Context) error {
+    c, err := crawler.New("https://example.com", func(c *crawler.Config) {
+        c.Observers = []crawler.Observer{crawler.Callbacks{
+            OnCrawled: func(r *crawler.Response, p crawler.Progress) {
+                fmt.Printf("%s: %d\n", r.URL, r.Status)
+            },
+        }}
+    })
+    if err != nil {
+        return err
+    }
+    _, err = c.Start(ctx)
     return err
 }
-_, err = c.Start(ctx)
 ```
 
-Examples use the import `github.com/spatie/crawler-go`, standard library imports as shown, and a caller-provided `context.Context` named `ctx`. Handle returned errors in your application. The README contains a complete program.
+Import `context`, `fmt` and `github.com/spatie/crawler-go`. Examples return errors to the caller and use its context for cancellation.
 
 Or collect all URLs on a site with `c.FoundURLs(ctx)`. Configure `InternalURLs` and `MaxDepth` to restrict the crawl. Observers still run during collection.
 
