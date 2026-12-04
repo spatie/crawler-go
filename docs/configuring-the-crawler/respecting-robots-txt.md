@@ -15,7 +15,7 @@ Set `Config.IgnoreRobots = true` to disable robots.txt access checks and documen
 c.Parser = crawler.LinkParser{FollowNofollow: true}
 ```
 
-The default link parser rejects rel attributes containing `nofollow`. Enabling link following does not override document-level nofollow when robots enforcement is enabled.
+The default link parser rejects rel attributes containing the case-sensitive substring `nofollow`, including values such as `prefixnofollowSuffix`. Values such as `NOFOLLOW` and `NoFollow` are not rejected. Enabling link following does not override document-level nofollow when robots enforcement is enabled.
 
 ## Custom user agent
 

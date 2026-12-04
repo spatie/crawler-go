@@ -26,6 +26,8 @@ Each `ExtractedURL` has these fields:
 
 By default, `LinkParser` extracts anchors, next/previous links and hreflang elements. When [resource extraction](/docs/crawler-go/v1/configuring-the-crawler/extracting-resources) is enabled, it also extracts assets.
 
+Like PHP, link extraction skips non-HTTP(S) URLs and paths containing the case-sensitive substring `/tel:`. This path exclusion does not apply to extracted assets, query strings or percent-encoded colons.
+
 Set `c.Parser = MyParser{}` to use your custom parser. Use `ParserFunc` for a function-based implementation.
 
 ## Crawling sitemaps

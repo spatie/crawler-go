@@ -58,4 +58,6 @@ c.NeverCrawl = []string{"*/admin/*", "*/tmp/*"}
 
 `NeverCrawl` patterns block matching URLs from being added to the queue. When a URL matches both lists, `AlwaysCrawl` wins.
 
-Go patterns support `*` for any characters and `?` for one character. Unlike PHP's `fnmatch`, bracket character classes and backslash escapes are not supported.
+Patterns use case-sensitive POSIX `fnmatch` syntax. `*` matches any bytes and `?` matches one byte, including slashes. Bracket lists (`[abc]`), ranges (`[a-z]`), negation (`[!abc]` or `[^abc]`), POSIX classes (`[[:digit:]]`) and backslash escapes are supported. In Go raw strings, write `\*` to match a literal asterisk.
+
+URLs longer than 1024 bytes match neither list, even with a `*` pattern. The crawl profile and robots rules still apply to those URLs. Matching uses C-locale byte semantics. PHP deployments using another locale can differ for unescaped non-ASCII characters.

@@ -28,6 +28,49 @@ func TestParsers(t *testing.T) {
 	}
 }
 
+func TestLinkParserExclusions(t *testing.T) {
+	for _, follow := range []bool{false, true} {
+		p := crawler.LinkParser{FollowNofollow: follow, ResourceTypes: []crawler.ResourceType{crawler.Image}}
+		got, err := p.ExtractURLs([]byte(`
+			<a href="tel:123">Phone</a>
+			<a href="mailto:john@example.com">Email</a>
+			<a href="javascript:void(0)">Script</a>
+			<a href="/tel:123">Phone path</a>
+			<a href="https://example.com/contact/tel:123">Nested phone path</a>
+			<a href="/tel%3A123">Encoded colon</a>
+			<a href="/TEL:123">Uppercase path</a>
+			<a href="/query?next=/tel:123">Query</a>
+			<a href="/fragment#tel:123">Fragment</a>
+			<a href="/upper" rel="NOFOLLOW">Uppercase</a>
+			<a href="/mixed" rel="NoFollow">Mixed case</a>
+			<a href="/plain">Plain</a>
+			<a href="/lower" rel="nofollow">Lowercase</a>
+			<a href="/substring" rel="prefixnofollowSuffix">Substring</a>
+			<link rel="next" href="/next/tel:123">
+			<img src="/tel:asset.png">
+		`), "https://example.com/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var urls []string
+		for _, u := range got {
+			urls = append(urls, u.URL)
+		}
+		want := []string{
+			"https://example.com/tel%3A123", "https://example.com/TEL:123",
+			"https://example.com/query?next=/tel:123", "https://example.com/fragment",
+			"https://example.com/upper", "https://example.com/mixed", "https://example.com/plain",
+		}
+		if follow {
+			want = append(want, "https://example.com/lower", "https://example.com/substring")
+		}
+		want = append(want, "https://example.com/tel:asset.png")
+		if !reflect.DeepEqual(urls, want) {
+			t.Fatalf("FollowNofollow=%t: URLs = %v, want %v", follow, urls, want)
+		}
+	}
+}
+
 func TestQueueURLNormalization(t *testing.T) {
 	for _, raw := range []string{"HTTPS://Example.COM:443/path/?#fragment", "https://example.com/path", "https://example.com/path///"} {
 		if got := crawler.URLKey(raw); got != "https://example.com/path" {

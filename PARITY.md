@@ -34,7 +34,7 @@ Replacement tests exercise a real custom profile, queue type, parser, renderer, 
 - A negative count, depth or duration limit is unlimited. Zero is a real limit. Configure defaults through `New`, not a zero `Config` literal.
 - External URLs remain in scope by default, matching PHP. No SSRF firewall is claimed. Use network isolation and restrictive profiles for untrusted input.
 - Robots.txt is read per scheduled origin, not only for the seed. Fetch errors fail open as PHP does, except cancellation. Robots bodies have a 2 MiB read cap. Generic document robots directives use the robots package's default identity.
-- Always/never patterns support `*` and `?`, including slashes. Bracket classes and escapes are not supported.
+- Always/never patterns use case-sensitive POSIX `fnmatch` syntax, including slash-crossing wildcards, bracket classes, ranges, negation and backslash escapes. URLs longer than 1024 bytes match neither list. Matching uses C-locale byte semantics rather than PHP's process-dependent locale.
 - No process-wide signal handlers are installed. Cancellation cancels HTTP work and releases unfinished claims. `ShouldStop` drains in-flight work instead.
 - Count slots are reserved before workers start. Results already in flight still receive callbacks after reaching the scheduling cap. Cumulative counts use the queue's processed count, including policy skips on resume. Cancelled requests can run again.
 - Queue JSON is a snapshot, not crash-safe storage or exactly-once result delivery. Reapply configuration and keep a queue tied to its seed in application storage. No SQLite dependency is added.

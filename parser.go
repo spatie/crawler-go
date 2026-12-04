@@ -48,7 +48,7 @@ func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, er
 			continue
 		}
 		doc.Find(selector).Each(func(_ int, s *goquery.Selection) {
-			if kind == Link && !p.FollowNofollow && strings.Contains(strings.ToLower(s.AttrOr("rel", "")), "nofollow") {
+			if kind == Link && !p.FollowNofollow && strings.Contains(s.AttrOr("rel", ""), "nofollow") {
 				return
 			}
 			var raw, text string
@@ -86,6 +86,9 @@ func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, er
 			} else {
 				u = base.ResolveReference(u)
 				if u.Scheme != "http" && u.Scheme != "https" {
+					return
+				}
+				if kind == Link && strings.Contains(u.EscapedPath(), "/tel:") {
 					return
 				}
 				if u.Hostname() == "" {
