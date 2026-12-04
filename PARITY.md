@@ -34,7 +34,7 @@ Replacement tests exercise a real custom profile, queue type, parser, renderer, 
 - A negative count, depth or duration limit is unlimited. Zero is a real limit. Configure defaults through `New`, not a zero `Config` literal.
 - External URLs remain in scope by default, matching PHP. No SSRF firewall is claimed. Use network isolation and restrictive profiles for untrusted input.
 - Robots.txt is read per scheduled origin, not only for the seed. Fetch errors fail open as PHP does, except cancellation. Robots bodies have a 2 MiB read cap. Generic document robots directives use the robots package's default identity.
-- Always/never patterns support `*` and `?`, including slashes. Bracket classes and escapes are not supported.
+- Always/never patterns use case-sensitive POSIX `fnmatch` syntax, including slash-crossing wildcards, bracket classes, ranges, negation and backslash escapes. URLs longer than 1024 bytes match neither list. Matching targets PHP's `C.UTF-8` behavior on glibc 2.41 rather than following the host process's locale. See the reference and limitations below.
 - No process-wide signal handlers are installed. Cancellation cancels HTTP work and releases unfinished claims. `ShouldStop` drains in-flight work instead.
 - Count slots are reserved before workers start. Results already in flight still receive callbacks after reaching the scheduling cap. Cumulative counts use the queue's processed count, including policy skips on resume. Cancelled requests can run again.
 - Queue JSON is a snapshot, not crash-safe storage or exactly-once result delivery. Reapply configuration and keep a queue tied to its seed in application storage. No SQLite dependency is added.
@@ -46,3 +46,13 @@ Replacement tests exercise a real custom profile, queue type, parser, renderer, 
 - DOM parsing is on demand and not cached by the response. Bytes are not charset-transcoded. Exact request-wire size and redirect-phase duration are unavailable, not fabricated.
 
 The docs retain the PHP hierarchy and task headings. See each page for the specific contracts and examples. Go modules release through immutable Git tags, starting with v0.1.0 and then consecutive patches only.
+
+## Pattern matching reference and limitations
+
+The reference is PHP 8.4.28 with glibc 2.41 and `LC_ALL=C.UTF-8`. Valid UTF-8 patterns and URLs first match as Unicode code points. If that fails, the matcher retries as bytes, matching [glibc's fallback](https://github.com/bminor/glibc/blob/glibc-2.41/posix/fnmatch.c). Both `?` and `??` therefore match `é`. Invalid UTF-8 goes straight to byte matching. Matching does not normalize Unicode or percent-decode URLs.
+
+Bracket lists, negation, escapes and single-character collating/equivalence symbols accept Unicode characters. Range matching retains the reference's restricted wide-character collation table, which has entries only through U+00FF. `[é-ë]` matches `ê`, but `[α-ω]` does not match `β`. When the upper bound has no collation entry, only an exact lower-bound match can succeed in the character pass. The byte fallback still applies. This follows [glibc's range handling](https://github.com/bminor/glibc/blob/glibc-2.41/posix/fnmatch_loop.c), not arbitrary locale collation.
+
+POSIX `alpha` includes Unicode letters, letter numbers, alphabetic marks and non-ASCII decimal digits. `digit` and `xdigit` remain ASCII-only. `lower` and `upper` include the corresponding Unicode properties and case mappings. `punct` includes printable non-alphanumeric symbols, not just Unicode punctuation. Non-breaking spaces are not `space` or `blank`, while line and paragraph separators are both `space` and `cntrl`.
+
+Class membership uses Go's bundled Unicode tables, currently Unicode 17.0.0, rather than a frozen copy of libc's tables. Characters assigned or reclassified between those versions can differ. For example, U+088F is `alpha` in this Go version but not in the reference, and U+0295 is no longer `lower` in Go but remains `lower` in the reference. Exact Unicode-version parity, other locales, other libc implementations and multi-character collation are not claimed. Malformed bracket expressions are best-effort compatible. Unterminated negated ranges ending in `-` have a remaining PHP/glibc edge-case difference.
