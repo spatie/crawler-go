@@ -3,6 +3,8 @@ package crawler
 import (
 	"net/url"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 type AllURLs struct{}
@@ -34,13 +36,22 @@ func (p InternalURLs) ShouldCrawl(raw string) bool {
 	return p.IncludeSubdomains && strings.HasSuffix(host, "."+strings.TrimPrefix(base, "www."))
 }
 
-// glob follows POSIX fnmatch in the C locale, without FNM_PATHNAME.
+// PHP on glibc 2.41 retries byte matching after any unsuccessful UTF-8 match.
 func glob(pattern, value string) bool {
+	if utf8.ValidString(pattern) && utf8.ValidString(value) && matchGlob(pattern, value, true) {
+		return true
+	}
+	return matchGlob(pattern, value, false)
+}
+
+func matchGlob(pattern, value string, wide bool) bool {
 	p, v, star, retry := 0, 0, -1, 0
 	for v < len(value) {
+		character, valueNext := globCharacter(value, v, wide)
 		if p < len(pattern) {
-			next, matched := p+1, false
-			switch pattern[p] {
+			literal, next := globCharacter(pattern, p, wide)
+			matched := false
+			switch literal {
 			case '*':
 				star, retry, p = p+1, v, p+1
 				continue
@@ -48,23 +59,23 @@ func glob(pattern, value string) bool {
 				matched = true
 			case '\\':
 				if next < len(pattern) {
-					matched = pattern[next] == value[v]
-					next++
+					literal, next = globCharacter(pattern, next, wide)
+					matched = literal == character
 				}
 			case '[':
-				next, matched = matchBracket(pattern, p, value[v])
+				next, matched = matchBracket(pattern, p, character, wide)
 			default:
-				matched = pattern[p] == value[v]
+				matched = literal == character
 			}
 			if matched {
-				p, v = next, v+1
+				p, v = next, valueNext
 				continue
 			}
 		}
 		if star < 0 {
 			return false
 		}
-		retry++
+		_, retry = globCharacter(value, retry, wide)
 		p, v = star, retry
 	}
 	for p < len(pattern) && pattern[p] == '*' {
@@ -73,7 +84,15 @@ func glob(pattern, value string) bool {
 	return p == len(pattern)
 }
 
-func matchBracket(pattern string, start int, value byte) (int, bool) {
+func globCharacter(value string, i int, wide bool) (rune, int) {
+	if wide {
+		r, size := utf8.DecodeRuneInString(value[i:])
+		return r, i + size
+	}
+	return rune(value[i]), i + 1
+}
+
+func matchBracket(pattern string, start int, value rune, wide bool) (int, bool) {
 	i := start + 1
 	negated := i < len(pattern) && (pattern[i] == '!' || pattern[i] == '^')
 	if negated {
@@ -86,20 +105,26 @@ func matchBracket(pattern string, start int, value byte) (int, bool) {
 		}
 		if strings.HasPrefix(pattern[i:], "[:") {
 			if end := strings.Index(pattern[i+2:], ":]"); end >= 0 {
-				ok, known := matchClass(pattern[i+2:i+2+end], value)
-				valid = valid && (known || matched)
-				matched = matched || ok
-				i += end + 4
+				name := pattern[i+2 : i+2+end]
+				if strings.IndexFunc(name, func(r rune) bool { return r < 'a' || r >= 'z' }) < 0 {
+					ok, known := matchClass(name, value, wide)
+					valid = valid && (known || matched)
+					matched = matched || ok
+					i += end + 4
+					continue
+				}
+			}
+		}
+		if strings.HasPrefix(pattern[i:], "[=") && i+2 < len(pattern) {
+			equivalent, next := globCharacter(pattern, i+2, wide)
+			if strings.HasPrefix(pattern[next:], "=]") {
+				matched = matched || value == equivalent
+				i = next + 2
 				continue
 			}
 		}
-		if strings.HasPrefix(pattern[i:], "[=") && i+4 < len(pattern) && pattern[i+3:i+5] == "=]" {
-			matched = matched || value == pattern[i+2]
-			i += 5
-			continue
-		}
 		collating := strings.HasPrefix(pattern[i:], "[.")
-		lo, next, known := bracketByte(pattern, i)
+		lo, next, known := bracketCharacter(pattern, i, wide)
 		if next > len(pattern) {
 			break
 		}
@@ -110,13 +135,22 @@ func matchBracket(pattern string, start int, value byte) (int, bool) {
 			continue
 		}
 		if i+1 < len(pattern) && pattern[i] == '-' && pattern[i+1] != ']' {
-			hi, next, known := bracketByte(pattern, i+1)
+			if wide && value > 255 {
+				// glibc skips only the first upper-bound character when collation lookup fails.
+				_, i = globCharacter(pattern, i+1, wide)
+				continue
+			}
+			hi, next, known := bracketCharacter(pattern, i+1, wide)
 			if next > len(pattern) {
 				break
 			}
 			i = next
 			valid = valid && (known || matched)
-			matched = matched || (lo <= value && value <= hi)
+			if wide && hi > 255 {
+				// C.UTF-8 has no wide collation entries beyond Latin-1.
+				hi = lo
+			}
+			matched = matched || (value <= 255 && lo <= value && value <= hi)
 			continue
 		}
 		matched = matched || value == lo
@@ -124,47 +158,65 @@ func matchBracket(pattern string, start int, value byte) (int, bool) {
 	return start + 1, value == '['
 }
 
-func bracketByte(pattern string, i int) (byte, int, bool) {
+func bracketCharacter(pattern string, i int, wide bool) (rune, int, bool) {
 	if pattern[i] == '\\' {
 		if i+1 == len(pattern) {
 			return 0, len(pattern) + 1, false
 		}
-		return pattern[i+1], i + 2, true
+		r, next := globCharacter(pattern, i+1, wide)
+		return r, next, true
 	}
 	if strings.HasPrefix(pattern[i:], "[.") {
 		if end := strings.Index(pattern[i+2:], ".]"); end >= 0 {
-			return pattern[i+2], i + end + 4, end == 1
+			r, next := globCharacter(pattern, i+2, wide)
+			return r, i + end + 4, next == i+end+2
 		}
 	}
-	return pattern[i], i + 1, true
+	r, next := globCharacter(pattern, i, wide)
+	return r, next, true
 }
 
-func matchClass(name string, value byte) (bool, bool) {
+func matchClass(name string, value rune, wide bool) (bool, bool) {
 	alpha := value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z'
 	digit := value >= '0' && value <= '9'
+	lower, upper := value >= 'a' && value <= 'z', value >= 'A' && value <= 'Z'
+	blank := value == ' ' || value == '\t'
+	control := value < 32 || value == 127
+	space := value == ' ' || value >= '\t' && value <= '\r'
+	printable, graph := value >= 32 && value <= 126, value >= 33 && value <= 126
+	if wide && value >= utf8.RuneSelf {
+		alpha = unicode.IsLetter(value) || unicode.In(value, unicode.Nl, unicode.Other_Alphabetic, unicode.Nd)
+		lower = unicode.IsLower(value) || unicode.Is(unicode.Other_Lowercase, value) || unicode.ToUpper(value) != value
+		upper = unicode.IsUpper(value) || unicode.Is(unicode.Other_Uppercase, value) || unicode.ToLower(value) != value
+		space = unicode.IsSpace(value) && value != 0x85 && value != 0xa0 && value != 0x2007 && value != 0x202f
+		blank = space && unicode.Is(unicode.Zs, value)
+		control = unicode.IsControl(value) || unicode.In(value, unicode.Zl, unicode.Zp)
+		printable = unicode.In(value, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Zs, unicode.Co, unicode.Cf)
+		graph = printable && !space
+	}
 	switch name {
 	case "alnum":
 		return alpha || digit, true
 	case "alpha":
 		return alpha, true
 	case "blank":
-		return value == ' ' || value == '\t', true
+		return blank, true
 	case "cntrl":
-		return value < 32 || value == 127, true
+		return control, true
 	case "digit":
 		return digit, true
 	case "graph":
-		return value >= 33 && value <= 126, true
+		return graph, true
 	case "lower":
-		return value >= 'a' && value <= 'z', true
+		return lower, true
 	case "print":
-		return value >= 32 && value <= 126, true
+		return printable, true
 	case "punct":
-		return value >= 33 && value <= 126 && !alpha && !digit, true
+		return graph && !alpha && !digit, true
 	case "space":
-		return value == ' ' || value >= '\t' && value <= '\r', true
+		return space, true
 	case "upper":
-		return value >= 'A' && value <= 'Z', true
+		return upper, true
 	case "xdigit":
 		return digit || value >= 'a' && value <= 'f' || value >= 'A' && value <= 'F', true
 	default:
