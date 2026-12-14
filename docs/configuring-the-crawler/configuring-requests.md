@@ -16,7 +16,7 @@ c.Headers.Set("Accept-Language", "en-US")
 c.Headers.Set("X-Custom-Header", "value")
 ```
 
-Headers are added to every initial request, including robots.txt. Restrict the crawl scope before adding credentials.
+Headers are added to the requests for the crawled site, including robots.txt and redirect hops. Like the other [credentials](#which-hosts-receive-credentials), they are not sent to other hosts. A `User-Agent` set this way is no secret, so it is sent to every host.
 
 ## Timeouts
 
@@ -37,6 +37,19 @@ c.Headers.Set("Authorization", "Bearer "+token)
 ```
 
 For Basic authentication, set `Authorization` to `"Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))`, using `encoding/base64`. You can also use another token scheme in the header.
+
+### Which hosts receive credentials
+
+The values of `Headers` and `QueryParameters` are only sent to the crawled site: the host of the start URL, plus the hosts that `MatchWWW` and `IncludeSubdomains` add when the profile is `InternalURLs`. Pages on other hosts, whether a link or a redirect leads there, are requested without them. When the start URL uses `https`, they are not sent over plain `http` either.
+
+If your credentials are also meant for other hosts, name them in `CredentialHosts`:
+
+```go
+c.Headers.Set("Authorization", "Bearer "+token)
+c.CredentialHosts = []string{"api.example.com", "cdn.example.com"}
+```
+
+The `https` rule still applies to these hosts.
 
 ## SSL verification
 
@@ -63,10 +76,10 @@ u, err := url.Parse("https://example.com")
 if err != nil {
     return err
 }
-c.Client.Jar.SetCookies(u, []*http.Cookie{{Name: "session_id", Value: "abc123"}})
+c.Client.Jar.SetCookies(u, []*http.Cookie{{Name: "session_id", Value: "abc123", Secure: true}})
 ```
 
-The cookie jar applies domain, path and secure-cookie rules. Set `Client.Jar = nil` to disable persistence.
+The cookie jar applies domain, path and secure-cookie rules. Mark the cookies of an `https` site `Secure`, as above, so that the jar never sends them over plain `http`. The default jar is shared by all hosts and kept for the duration of the crawl. To keep a site from filling it up, it stores at most 50 cookies per domain and 3,000 cookies in total. Only the first 50 `Set-Cookie` headers of a response are used, and cookies larger than 4,096 bytes are ignored. These limits also apply to cookies you seed into the default jar. Assign your own `http.CookieJar` to `Client.Jar` if you need different behavior. Like a browser, the default jar refuses a cookie that a site sets for a public suffix, such as `Domain=co.uk`, so one site cannot plant cookies for all others. Set `Client.Jar = nil` to disable persistence.
 
 ## Query parameters
 
@@ -74,7 +87,7 @@ The cookie jar applies domain, path and secure-cookie rules. Set `Client.Jar = n
 c.QueryParameters.Set("language", "nl")
 ```
 
-These values overwrite query parameters with the same key. Setting query defaults re-encodes the query string, which can invalidate signed URLs. Without defaults, requests preserve the original encoding and order.
+These values are added to the requests for the crawled site, like the other [credentials](#which-hosts-receive-credentials), and overwrite query parameters with the same key. Setting query defaults re-encodes the query string, which can invalidate signed URLs. Without defaults, requests preserve the original encoding and order.
 
 ## Retrying failed requests
 
@@ -95,7 +108,11 @@ The crawler uses Go's `http.Client` rather than Guzzle. You can replace `Config.
 
 ## Redirects
 
-The default client follows at most five redirects and records each destination. For no following:
+The default client follows at most five redirects and records each destination.
+
+A redirect is only followed when its target is within the crawl scope, just like a link to that URL would be: it must match an `AlwaysCrawl` pattern, or pass your profile (for example `InternalURLs`) and not match a `NeverCrawl` pattern. A redirect that leaves the scope is not requested. The redirecting URL is reported to `OnFailed` instead. If your site redirects between `example.com` and `www.example.com`, set `MatchWWW` on `InternalURLs`.
+
+For no following:
 
 ```go
 c.Client.CheckRedirect = func(req *http.Request, via []*http.Request) error {

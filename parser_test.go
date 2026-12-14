@@ -1,7 +1,10 @@
 package crawler_test
 
 import (
+	"fmt"
+	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	crawler "github.com/spatie/crawler-go"
@@ -105,5 +108,61 @@ func TestInternalProfile(t *testing.T) {
 		if got := p.ShouldCrawl(tc.url); got != tc.want {
 			t.Fatalf("%+v got %t", tc, got)
 		}
+	}
+	for _, base := range []string{"", "not a url", "https://www."} {
+		p := crawler.InternalURLs{BaseURL: base, MatchWWW: true, IncludeSubdomains: true}
+		if p.ShouldCrawl("https://evil.com.") {
+			t.Fatalf("base %q admitted a host ending in a dot", base)
+		}
+	}
+}
+
+func TestLinkParserBoundsMemory(t *testing.T) {
+	base := "https://example.com/" + strings.Repeat("x", 1024*1024) + "/"
+	var body strings.Builder
+	body.WriteString(`<base href="` + base + `">`)
+	for i := range 20 {
+		fmt.Fprintf(&body, `<a href="p%d">P</a>`, i)
+	}
+	urls, err := crawler.LinkParser{}.ExtractURLs([]byte(body.String()), "https://example.com/")
+	if err != nil || len(urls) == 0 || len(urls) >= 20 {
+		t.Fatalf("extracted %d URLs of 1 MiB each, err %v", len(urls), err)
+	}
+}
+
+func TestLinkTextExcludesNestedLinks(t *testing.T) {
+	nested := `<svg><a href="/outer">outer<a href="/inner">inner</a></a></svg>`
+	urls, err := crawler.LinkParser{}.ExtractURLs([]byte(nested), "https://example.com/")
+	if err != nil || len(urls) != 2 || urls[0].LinkText != "outer" || urls[1].LinkText != "inner" {
+		t.Fatalf("nested links %+v %v", urls, err)
+	}
+}
+
+func TestCDATAInXMLNeverBecomesLinks(t *testing.T) {
+	feed := `<rss><channel><item><link>https://example.com/post</link><description><![CDATA[x > y <a href="https://evil.example/">z</a>]]></description></item></channel></rss>`
+	declared := "\xEF\xBB\xBF\n<?xml version=\"1.0\"?>" + feed
+	urls, err := crawler.LinkParser{}.ExtractURLs([]byte(declared), "https://example.com/")
+	if err != nil || len(urls) != 0 {
+		t.Fatalf("declared XML yielded %+v %v", urls, err)
+	}
+	var found []string
+	c := newCrawler(t, "https://example.com/feed", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Client.Transport = crawler.FakeTransport{"https://example.com/feed": {Body: feed, Header: http.Header{"Content-Type": {"application/rss+xml"}}}}
+		c.Observers = []crawler.Observer{crawler.Callbacks{OnCrawled: func(r *crawler.Response, _ crawler.Progress) {
+			doc, err := r.DOM()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc.Find("a").Length() != 0 {
+				t.Error("DOM turned CDATA text into a link")
+			}
+		}, OnWillCrawl: func(u crawler.CrawlURL) { found = append(found, u.URL) }}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 {
+		t.Fatalf("crawled %v", found)
 	}
 }

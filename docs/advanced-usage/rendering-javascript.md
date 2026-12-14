@@ -37,6 +37,8 @@ c.Renderer = crawler.CloudflareRenderer{
 
 You can pass a custom HTTP client to the renderer through its `Client` field.
 
+When the response also contains a `url` field, the URL the browser ended at, `CloudflareRenderer` reports it to the crawler. See [the crawl scope of rendered pages](#the-crawl-scope-of-rendered-pages).
+
 ## Custom renderers
 
 ```go
@@ -47,6 +49,21 @@ c.Renderer = crawler.RendererFunc(func(ctx context.Context, u string) ([]byte, e
 
 Here `renderHTML` is your application's browser or remote-service call. You can also implement `Render(context.Context, string) ([]byte, error)` on a type. Renderers must support concurrent calls and context cancellation.
 
+## The crawl scope of rendered pages
+
+The renderer loads each page itself, so a redirect or a script can take its browser to another URL than the one the crawler requested. A renderer that implements `FinalURLRenderer` reports that URL:
+
+```go
+type FinalURLRenderer interface {
+    crawler.Renderer
+    RenderFinalURL(ctx context.Context, url string) (body []byte, finalURL string, err error)
+}
+```
+
+When the final URL is outside the crawl scope, the page is reported to `OnFailed` instead of `OnCrawled`, just like a redirect the crawler would not follow. Otherwise `Response.FinalURL` becomes the final URL, and the links on the page are resolved against it. Renderers that only implement `Renderer` are trusted to stay in scope.
+
 ## Disabling JavaScript execution
+
+A redirect response that was not followed, for example because the redirect policy stops at it, is not rendered, because the browser would follow it anyway.
 
 Leave `Config.Renderer` nil to disable JavaScript execution. Only render trusted sites, or use a browser service with restricted network access.

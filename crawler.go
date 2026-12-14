@@ -13,9 +13,13 @@ import (
 // Config callbacks passed to New modify defaults. Configure before Start and do
 // not mutate configuration, queues or observers concurrently with a crawl.
 type Config struct {
-	Client                *http.Client
-	Headers               http.Header
-	QueryParameters       url.Values
+	Client *http.Client
+	// Headers and QueryParameters are credentials: only the crawled site
+	// receives them. A User-Agent header goes to every host.
+	Headers         http.Header
+	QueryParameters url.Values
+	// CredentialHosts also receive Headers and QueryParameters.
+	CredentialHosts       []string
 	UserAgent             string
 	Concurrency           int
 	MaxDepth              int
@@ -171,14 +175,16 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 		if cfg.MaxDepth >= 0 && u.Depth > cfg.MaxDepth {
 			return false, nil
 		}
-		if matches(cfg.AlwaysCrawl, u.URL) {
+		target := scopeURL(u.URL)
+		if matches(cfg.AlwaysCrawl, target) {
 			return true, nil
 		}
-		if matches(cfg.NeverCrawl, u.URL) || !cfg.Profile.ShouldCrawl(u.URL) {
+		if !c.inScope(target) {
 			return false, nil
 		}
 		if !cfg.IgnoreRobots {
-			origin := parsed.Scheme + "://" + parsed.Host
+			normalized, _ := url.Parse(target)
+			origin := normalized.Scheme + "://" + normalized.Host
 			policy, ok := robots[origin]
 			if !ok {
 				policy, e = c.loadRobots(workCtx, origin)
@@ -187,11 +193,24 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 				}
 				robots[origin] = policy
 			}
-			return policy.Allows(u.URL, c.userAgent()), nil
+			return policy.Allows(target, c.userAgent()), nil
 		}
 		return true, nil
 	}
 	add := func(u CrawlURL) error {
+		if len(u.URL) > maxURLLength {
+			return nil
+		}
+		// URLs already found fill the total limit, so this one would never be crawled.
+		if cfg.Limit >= 0 {
+			counts, e := q.Counts()
+			if e != nil {
+				return e
+			}
+			if counts.Found >= cfg.Limit {
+				return nil
+			}
+		}
 		ok, e := allowed(u)
 		if e != nil {
 			return e
@@ -206,6 +225,7 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 	}
 	results := make(chan crawlResult, cfg.Concurrency)
 	active := 0
+	poolDepth := 0
 	stopping := false
 	reason = Completed
 	notifyFailure := func(f Failure) error {
@@ -233,6 +253,25 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 			if len(r.Body) > 0 && !cfg.IgnoreRobots {
 				mayIndex, mayFollow = documentRobots(r.Header, r.Body)
 			}
+			var links []ExtractedURL
+			if mayFollow && len(r.Body) > 0 {
+				var e error
+				// A page whose links cannot be extracted, for example because it
+				// nests too deeply, fails on its own instead of stopping the crawl.
+				parser := cfg.Parser
+				switch p := parser.(type) {
+				case LinkParser:
+					p.contentType = r.contentType()
+					parser = p
+				case *LinkParser:
+					copy := *p
+					copy.contentType = r.contentType()
+					parser = copy
+				}
+				if links, e = parser.ExtractURLs(r.Body, r.FinalURL); e != nil {
+					return notifyFailure(Failure{CrawlURL: r.CrawlURL, Err: fmt.Errorf("extract URLs: %w", e), Response: r, Statistics: r.Statistics})
+				}
+			}
 			if mayIndex {
 				crawled++
 				p, e := progress()
@@ -242,13 +281,6 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 				for _, o := range cfg.Observers {
 					o.Crawled(r, p)
 				}
-			}
-			if !mayFollow || len(r.Body) == 0 {
-				return nil
-			}
-			links, e := cfg.Parser.ExtractURLs(r.Body, r.FinalURL)
-			if e != nil {
-				return e
 			}
 			for _, link := range links {
 				kind := link.ResourceType
@@ -307,6 +339,20 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 			}
 			if !ok {
 				break
+			}
+			// A URL keeps the depth of its first discovery. With a depth limit that
+			// must be its shortest path, so a deeper URL only starts once every
+			// shallower request has been handled and its links are queued.
+			if cfg.MaxDepth >= 0 {
+				if active == 0 {
+					poolDepth = u.Depth
+				} else if u.Depth > poolDepth {
+					if e = q.Release(u); e != nil {
+						err = e
+						stopping = true
+					}
+					break
+				}
 			}
 			ok, e = allowed(u)
 			if e != nil {
@@ -404,9 +450,20 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 func (c *Crawler) FoundURLs(ctx context.Context) ([]CrawledURL, error) {
 	copy := *c
 	var urls []CrawledURL
+	requested := make(map[string]bool)
 	collector := Callbacks{
-		OnCrawled: func(r *Response, _ Progress) { urls = append(urls, CrawledURL{r.CrawlURL, r.Status}) },
+		OnWillCrawl: func(u CrawlURL) { requested[u.URL] = true },
+		OnCrawled: func(r *Response, _ Progress) {
+			delete(requested, r.URL)
+			urls = append(urls, CrawledURL{r.CrawlURL, r.Status})
+		},
 		OnFailed: func(f Failure, _ Progress) {
+			// Malformed links fail without a request, so neither Limit nor the
+			// queue's deduplication bounds them. Only requested URLs are kept.
+			if !requested[f.URL] {
+				return
+			}
+			delete(requested, f.URL)
 			status := 0
 			if f.Response != nil {
 				status = f.Response.Status
@@ -417,6 +474,26 @@ func (c *Crawler) FoundURLs(ctx context.Context) ([]CrawledURL, error) {
 	copy.config.Observers = append(append([]Observer{}, c.config.Observers...), collector)
 	_, err := copy.Start(ctx)
 	return urls, err
+}
+
+// maxURLLength bounds the memory each queued URL takes, so the crawl limits
+// bound the memory of a crawl. RFC 9110 recommends supporting 8000 octets.
+const maxURLLength = 8192
+
+// inScope reports whether the always/never patterns and the profile admit a URL.
+// It also guards requests that bypass the queue, such as redirect hops. Checks
+// see the normalized URL, while observers still receive the URL as found.
+func (c *Crawler) inScope(raw string) bool {
+	raw = scopeURL(raw)
+	if matches(c.config.AlwaysCrawl, raw) {
+		return true
+	}
+	// A URL too long to be matched cannot be shown to fall outside the
+	// NeverCrawl patterns, so it is excluded rather than let through.
+	if len(raw) > maxPatternURLLength && len(c.config.NeverCrawl) > 0 {
+		return false
+	}
+	return !matches(c.config.NeverCrawl, raw) && c.config.Profile.ShouldCrawl(raw)
 }
 
 func (c *Crawler) userAgent() string {

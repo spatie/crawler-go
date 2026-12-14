@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -106,7 +107,7 @@ func TestCrawlRobotsResourcesAndFailures(t *testing.T) {
 	for _, u := range urls {
 		got[u.URL] = u.Status
 	}
-	want := map[string]int{"https://example.com/": 200, "https://example.com/assets/page": 200, "https://example.com/frozen": 200, "https://example.com/child": 200, "https://example.com/assets/missing.png": 404, "https:///bad": 0}
+	want := map[string]int{"https://example.com/": 200, "https://example.com/assets/page": 200, "https://example.com/frozen": 200, "https://example.com/child": 200, "https://example.com/assets/missing.png": 404}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v, want %#v", got, want)
 	}
@@ -158,7 +159,7 @@ func TestLimitsAndJSONResume(t *testing.T) {
 		t.Fatalf("refetched %v %v", visited, err)
 	}
 	counts, _ := queue.Counts()
-	if counts.Processed != 3 || counts.Pending != 1 {
+	if counts.Processed != 3 || counts.Pending != 0 {
 		t.Fatalf("%+v", counts)
 	}
 }
@@ -502,5 +503,196 @@ func TestCloudflareRenderer(t *testing.T) {
 				t.Fatalf("%q %v", got, err)
 			}
 		})
+	}
+}
+
+// delayTransport answers the listed paths only after the given delay.
+type delayTransport struct {
+	next   http.RoundTripper
+	delays map[string]time.Duration
+}
+
+func (d delayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if delay := d.delays[req.URL.Path]; delay > 0 {
+		time.Sleep(delay)
+	}
+	return d.next.RoundTrip(req)
+}
+
+func TestDepthLimitUsesShortestPathWithConcurrency(t *testing.T) {
+	// /x is linked from /slow at depth 2 and from /fast/deep at depth 3.
+	var crawled []string
+	var mu sync.Mutex
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Concurrency = 10
+		c.MaxDepth = 3
+		c.Client.Transport = delayTransport{crawler.FakeTransport{
+			"https://example.com/":          {Body: `<a href="/fast">Fast</a><a href="/slow">Slow</a>`},
+			"https://example.com/fast":      {Body: `<a href="/fast/deep">Deep</a>`},
+			"https://example.com/fast/deep": {Body: `<a href="/x">X</a>`},
+			"https://example.com/slow":      {Body: `<a href="/x">X</a>`},
+			"https://example.com/x":         {Body: `<a href="/x/child">Child</a>`},
+			"https://example.com/x/child":   {Body: "Child"},
+		}, map[string]time.Duration{"/slow": 200 * time.Millisecond}}
+		c.Observers = []crawler.Observer{crawler.Callbacks{OnCrawled: func(r *crawler.Response, _ crawler.Progress) {
+			mu.Lock()
+			crawled = append(crawled, r.URL)
+			mu.Unlock()
+		}}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(crawled, " "), "https://example.com/x/child") {
+		t.Fatalf("page within the depth limit was skipped: %v", crawled)
+	}
+}
+
+func TestRendererSkipsRedirectsThatWereNotFollowed(t *testing.T) {
+	var rendered []string
+	var mu sync.Mutex
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Client.Transport = crawler.FakeTransport{"https://example.com/": {
+			Status: http.StatusFound, Body: "Moved", Header: http.Header{"Location": {"https://internal.example/"}},
+		}}
+		c.Client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		c.Renderer = crawler.RendererFunc(func(_ context.Context, u string) ([]byte, error) {
+			mu.Lock()
+			rendered = append(rendered, u)
+			mu.Unlock()
+			return []byte("rendered"), nil
+		})
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(rendered) != 0 {
+		t.Fatalf("rendered a redirect response: %v", rendered)
+	}
+}
+
+func TestRobotsTxtIsCappedAtALineBoundary(t *testing.T) {
+	head := "User-agent: *\nDisallow: /early\n"
+	// The second rule crosses 2 MiB, where an earlier cap cut it to "Disallow: /".
+	padding := "#" + strings.Repeat("x", 2*1024*1024-len(head)-len("Disallow: /")-2) + "\n"
+	var crawled []string
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.Concurrency = 1
+		c.Client.Transport = crawler.FakeTransport{
+			"https://example.com/robots.txt": {Body: head + padding + "Disallow: /blocked\n", Header: http.Header{"Content-Type": {"text/plain"}}},
+			"https://example.com/":           {Body: `<a href="/early">Early</a><a href="/other">Other</a>`},
+			"https://example.com/early":      {Body: "Early"},
+			"https://example.com/other":      {Body: "Other"},
+		}
+		c.Observers = []crawler.Observer{crawler.Callbacks{OnCrawled: func(r *crawler.Response, _ crawler.Progress) { crawled = append(crawled, r.URL) }}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(crawled, " "); got != "https://example.com/ https://example.com/other" {
+		t.Fatalf("crawled %s", got)
+	}
+}
+
+func TestLimitCapsTheQueue(t *testing.T) {
+	var links strings.Builder
+	for i := range 1000 {
+		fmt.Fprintf(&links, `<a href="/%d">%d</a>`, i, i)
+	}
+	queue := crawler.NewMemoryQueue()
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Queue = queue
+		c.Limit = 3
+		c.LimitPerExecution = 1
+		c.Client.Transport = crawler.FakeTransport{"https://example.com/": {Body: links.String()}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if counts, _ := queue.Counts(); counts.Found != 3 {
+		t.Fatalf("queue holds %d URLs for a limit of 3", counts.Found)
+	}
+}
+
+func TestFoundURLsSkipsMalformedLinks(t *testing.T) {
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Limit = 1
+		c.Client.Transport = crawler.FakeTransport{"https://example.com/": {Body: strings.Repeat(`<a href="https:///bad">Bad</a><a href="http://[::1">Bad</a>`, 100)}}
+	})
+	urls, err := c.FoundURLs(t.Context())
+	if err != nil || len(urls) != 1 {
+		t.Fatalf("collected %d URLs for a limit of 1: %v", len(urls), err)
+	}
+}
+
+func TestParserErrorsFailOnlyTheirPage(t *testing.T) {
+	var failed []string
+	var crawled []string
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Concurrency = 1
+		c.Client.Transport = crawler.FakeTransport{
+			"https://example.com/":     {Body: `<a href="/deep">Deep</a><a href="/next">Next</a>`},
+			"https://example.com/deep": {Body: strings.Repeat("<div>", 1000) + `<a href="/x">X</a>`},
+			"https://example.com/next": {Body: "Next"},
+		}
+		c.Observers = []crawler.Observer{crawler.Callbacks{
+			OnFailed:  func(f crawler.Failure, _ crawler.Progress) { failed = append(failed, f.URL) },
+			OnCrawled: func(r *crawler.Response, _ crawler.Progress) { crawled = append(crawled, r.URL) },
+		}}
+	})
+	reason, err := c.Start(t.Context())
+	if err != nil || reason != crawler.Completed {
+		t.Fatalf("%s %v", reason, err)
+	}
+	if strings.Join(failed, " ") != "https://example.com/deep" || len(crawled) != 2 {
+		t.Fatalf("failed %v crawled %v", failed, crawled)
+	}
+}
+
+func TestRenderedPagesStayInCrawlScope(t *testing.T) {
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		json.NewDecoder(r.Body).Decode(&payload)
+		switch payload["url"] {
+		case "https://example.com/":
+			fmt.Fprint(w, `{"content":"<a href=\"/away\">A</a><a href=\"/moved\">M</a>","url":"https://example.com/#top"}`)
+		case "https://example.com/away":
+			fmt.Fprint(w, `{"content":"<a href=\"/secret\">S</a>","url":"https://internal.example/"}`)
+		default:
+			fmt.Fprint(w, `{"content":"<a href=\"next\">N</a>","url":"https://example.com/new/"}`)
+		}
+	}))
+	defer endpoint.Close()
+	var failed, crawled []string
+	var mu sync.Mutex
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Profile = crawler.InternalURLs{BaseURL: "https://example.com"}
+		c.MaxDepth = 2
+		c.Client.Transport = crawler.FakeTransport{
+			"https://example.com/": {Body: "page"}, "https://example.com/away": {Body: "page"},
+			"https://example.com/moved": {Body: "page"}, "https://example.com/new/next": {Body: "page"},
+		}
+		c.Renderer = crawler.CloudflareRenderer{Endpoint: endpoint.URL}
+		c.Observers = []crawler.Observer{crawler.Callbacks{
+			OnFailed: func(f crawler.Failure, _ crawler.Progress) { mu.Lock(); failed = append(failed, f.URL); mu.Unlock() },
+			OnCrawled: func(r *crawler.Response, _ crawler.Progress) {
+				mu.Lock()
+				crawled = append(crawled, r.URL)
+				mu.Unlock()
+			},
+		}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(crawled)
+	if strings.Join(failed, " ") != "https://example.com/away" || strings.Join(crawled, " ") != "https://example.com/ https://example.com/moved https://example.com/new/next" {
+		t.Fatalf("failed %v crawled %v", failed, crawled)
 	}
 }

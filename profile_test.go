@@ -177,7 +177,8 @@ func TestCrawlPatterns(t *testing.T) {
 					}
 					want := tc.match
 					if !always {
-						want = !tc.match
+						// A URL too long to match cannot be shown to fall outside NeverCrawl.
+						want = !tc.match && len(target) <= 1024
 					}
 					if admitted != want {
 						t.Fatalf("pattern %q, URL %q: admitted = %t, want %t", tc.pattern, target, admitted, want)

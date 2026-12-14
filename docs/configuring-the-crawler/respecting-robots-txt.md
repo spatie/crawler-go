@@ -21,4 +21,6 @@ The default link parser rejects rel attributes containing the case-sensitive sub
 
 `Config.UserAgent` defaults to `*`. `Headers.Set("User-Agent", value)` takes precedence for both HTTP requests and robots.txt decisions. Use the same identity that the website's user-agent-specific rules expect.
 
-Unlike PHP's single seed robots file, the Go crawler reads each origin's own robots.txt. To add a delay between requests, configure a [throttle](/docs/crawler-go/v1/configuring-the-crawler/crawl-behavior).
+Unlike PHP's single seed robots file, the Go crawler reads each origin's own robots.txt. A robots.txt is only requested for an origin once a URL on it is allowed by your [crawl scope](/docs/crawler-go/v1/basic-usage/filtering-urls), so no request is sent to a start URL that your profile or `NeverCrawl` patterns refuse. To add a delay between requests, configure a [throttle](/docs/crawler-go/v1/configuring-the-crawler/crawl-behavior).
+
+Only the first 500 KiB of a `robots.txt` file is read. Rules beyond that limit, including a line that crosses it, are ignored.
