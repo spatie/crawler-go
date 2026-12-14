@@ -24,7 +24,8 @@ import (
 func NewHTTPClient() *http.Client {
 	// Without a public suffix list the jar accepts Domain=co.uk, and every
 	// host of a crawl shares it, so one site could plant cookies for others.
-	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	inner, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	jar := &limitedJar{jar: inner, keys: make(map[string]map[string]bool)}
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	return &http.Client{Transport: t, Jar: jar, Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, via []*http.Request) error {
@@ -33,6 +34,67 @@ func NewHTTPClient() *http.Client {
 		}
 		return nil
 	}}
+}
+
+// Every host of a crawl shares one cookie jar that is kept until the crawl
+// ends. These RFC 6265 section 6.1 limits keep a site from filling it up.
+const (
+	maxCookies            = 3000
+	maxCookiesPerDomain   = 50
+	maxCookiesPerResponse = 50
+	maxCookieLength       = 4096
+)
+
+type limitedJar struct {
+	jar   http.CookieJar
+	mu    sync.Mutex
+	keys  map[string]map[string]bool
+	total int
+}
+
+func (j *limitedJar) Cookies(u *url.URL) []*http.Cookie { return j.jar.Cookies(u) }
+
+func (j *limitedJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
+	if len(cookies) > maxCookiesPerResponse {
+		cookies = cookies[:maxCookiesPerResponse]
+	}
+	host := strings.ToLower(u.Hostname())
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	kept := make([]*http.Cookie, 0, len(cookies))
+	for _, cookie := range cookies {
+		if len(cookie.String()) > maxCookieLength {
+			continue
+		}
+		domain := strings.ToLower(strings.TrimPrefix(cookie.Domain, "."))
+		if domain == "" {
+			domain = host
+		}
+		// The jar refuses these anyway. They must not take room from others.
+		if domain != host && (!strings.HasSuffix(host, "."+domain) || publicsuffix.List.PublicSuffix(domain) == domain) {
+			continue
+		}
+		key := cookie.Name + "\x00" + cookie.Path
+		stored := j.keys[domain]
+		if cookie.MaxAge < 0 || (!cookie.Expires.IsZero() && cookie.Expires.Before(time.Now())) {
+			if stored[key] {
+				delete(stored, key)
+				j.total--
+			}
+		} else if !stored[key] {
+			if len(stored) >= maxCookiesPerDomain || j.total >= maxCookies {
+				continue
+			}
+			if stored == nil {
+				stored = make(map[string]bool)
+				j.keys[domain] = stored
+			}
+			stored[key] = true
+			j.total++
+		}
+		kept = append(kept, cookie)
+	}
+	j.jar.SetCookies(u, kept)
 }
 
 type redirectError struct{}

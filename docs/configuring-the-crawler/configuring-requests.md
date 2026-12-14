@@ -79,7 +79,7 @@ if err != nil {
 c.Client.Jar.SetCookies(u, []*http.Cookie{{Name: "session_id", Value: "abc123", Secure: true}})
 ```
 
-The cookie jar applies domain, path and secure-cookie rules. Mark the cookies of an `https` site `Secure`, as above, so that the jar never sends them over plain `http`. Like a browser, the default jar refuses a cookie that a site sets for a public suffix, such as `Domain=co.uk`, so one site cannot plant cookies for all others. Set `Client.Jar = nil` to disable persistence.
+The cookie jar applies domain, path and secure-cookie rules. Mark the cookies of an `https` site `Secure`, as above, so that the jar never sends them over plain `http`. The default jar is shared by all hosts and kept for the duration of the crawl. To keep a site from filling it up, it stores at most 50 cookies per domain and 3,000 cookies in total. Only the first 50 `Set-Cookie` headers of a response are used, and cookies larger than 4,096 bytes are ignored. These limits also apply to cookies you seed into the default jar. Assign your own `http.CookieJar` to `Client.Jar` if you need different behavior. Like a browser, the default jar refuses a cookie that a site sets for a public suffix, such as `Domain=co.uk`, so one site cannot plant cookies for all others. Set `Client.Jar = nil` to disable persistence.
 
 ## Query parameters
 

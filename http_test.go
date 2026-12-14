@@ -2,6 +2,7 @@ package crawler_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -200,5 +201,34 @@ func TestURLsLongerThan8192BytesAreNotRequested(t *testing.T) {
 	}
 	if strings.Join(failed, " ") != "https://example.com/moved" {
 		t.Fatalf("failures %v", failed)
+	}
+}
+
+func TestCookieJarIsLimited(t *testing.T) {
+	var setCookies []string
+	for i := range 100 {
+		setCookies = append(setCookies, fmt.Sprintf("c%d=1; Path=/", i))
+	}
+	transport := &recordingTransport{fakes: crawler.FakeTransport{
+		"https://example.com/":    {Body: `<a href="/one">One</a>`, Header: http.Header{"Set-Cookie": setCookies}},
+		"https://example.com/one": {Body: `<a href="/two">Two</a>`, Header: http.Header{"Set-Cookie": {"huge=" + strings.Repeat("x", 5000)}}},
+	}}
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Concurrency = 1
+		c.Client.Transport = transport
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	last := transport.requests[len(transport.requests)-1]
+	if last.URL.Path != "/two" {
+		t.Fatalf("last request %s", last.URL)
+	}
+	if n := len(last.Cookies()); n != 50 {
+		t.Fatalf("sent %d cookies, want the first 50", n)
+	}
+	if _, err := last.Cookie("huge"); err == nil {
+		t.Fatal("kept a cookie larger than 4096 bytes")
 	}
 }
