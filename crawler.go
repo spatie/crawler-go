@@ -429,6 +429,11 @@ func (c *Crawler) inScope(raw string) bool {
 	if matches(c.config.AlwaysCrawl, raw) {
 		return true
 	}
+	// A URL too long to be matched cannot be shown to fall outside the
+	// NeverCrawl patterns, so it is excluded rather than let through.
+	if len(raw) > maxPatternURLLength && len(c.config.NeverCrawl) > 0 {
+		return false
+	}
 	return !matches(c.config.NeverCrawl, raw) && c.config.Profile.ShouldCrawl(raw)
 }
 

@@ -316,8 +316,11 @@ func removeDotSegments(in string) string {
 	return out
 }
 
+// maxPatternURLLength is the longest URL PHP's fnmatch can match.
+const maxPatternURLLength = 1024
+
 func matches(patterns []string, u string) bool {
-	if len(u) > 1024 {
+	if len(u) > maxPatternURLLength {
 		return false
 	}
 	for _, p := range patterns {
