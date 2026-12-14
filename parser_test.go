@@ -113,3 +113,11 @@ func TestInternalProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkTextExcludesNestedLinks(t *testing.T) {
+	nested := `<svg><a href="/outer">outer<a href="/inner">inner</a></a></svg>`
+	urls, err := crawler.LinkParser{}.ExtractURLs([]byte(nested), "https://example.com/")
+	if err != nil || len(urls) != 2 || urls[0].LinkText != "outer" || urls[1].LinkText != "inner" {
+		t.Fatalf("nested links %+v %v", urls, err)
+	}
+}

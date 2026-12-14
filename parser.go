@@ -9,7 +9,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html"
 )
+
+const maxLinkTextLength = 4000
 
 func parseDocument(b []byte) (*goquery.Document, error) {
 	return goquery.NewDocumentFromReader(bytes.NewReader(b))
@@ -54,7 +57,7 @@ func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, er
 			var raw, text string
 			switch kind {
 			case Link:
-				raw, text = s.AttrOr("href", ""), s.Text()
+				raw, text = s.AttrOr("href", ""), linkText(s.Get(0))
 			case Image:
 				raw = s.AttrOr("src", "")
 				if raw == "" {
@@ -70,8 +73,8 @@ func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, er
 			case OpenGraphImage:
 				raw = s.AttrOr("content", "")
 			}
-			if len(text) > 4000 {
-				text = text[:4000]
+			if len(text) > maxLinkTextLength {
+				text = text[:maxLinkTextLength]
 				for !utf8.ValidString(text) {
 					text = text[:len(text)-1]
 				}
@@ -107,6 +110,27 @@ func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, er
 		})
 	}
 	return out, nil
+}
+
+// linkText collects the text of a link up to the length limit. The text of a
+// nested link belongs to that link only, otherwise every link around it would
+// keep its own copy of the same text.
+func linkText(n *html.Node) string {
+	var b strings.Builder
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		for c := n.FirstChild; c != nil && b.Len() < maxLinkTextLength; c = c.NextSibling {
+			switch {
+			case c.Type == html.TextNode:
+				b.WriteString(c.Data)
+			case c.Type == html.ElementNode && (c.Data == "a" || c.Data == "link"):
+			default:
+				walk(c)
+			}
+		}
+	}
+	walk(n)
+	return b.String()
 }
 
 type SitemapParser struct{}
