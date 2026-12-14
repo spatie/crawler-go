@@ -20,4 +20,6 @@ This returns a slice of `CrawledURL` values. Each has `URL`, `Status`, `FoundOnU
 
 The `ResourceType` field defaults to `Link`. When you enable [resource extraction](/docs/crawler-go/v1/configuring-the-crawler/extracting-resources), collected URLs include the appropriate resource type for each discovered asset.
 
+Malformed URLs are never requested, so they are not included in the result of `FoundURLs`. They are still reported to `OnFailed`.
+
 Any observers or callbacks you've registered will still be called alongside URL collection.

@@ -107,7 +107,7 @@ func TestCrawlRobotsResourcesAndFailures(t *testing.T) {
 	for _, u := range urls {
 		got[u.URL] = u.Status
 	}
-	want := map[string]int{"https://example.com/": 200, "https://example.com/assets/page": 200, "https://example.com/frozen": 200, "https://example.com/child": 200, "https://example.com/assets/missing.png": 404, "https:///bad": 0}
+	want := map[string]int{"https://example.com/": 200, "https://example.com/assets/page": 200, "https://example.com/frozen": 200, "https://example.com/child": 200, "https://example.com/assets/missing.png": 404}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v, want %#v", got, want)
 	}
@@ -614,5 +614,17 @@ func TestLimitCapsTheQueue(t *testing.T) {
 	}
 	if counts, _ := queue.Counts(); counts.Found != 3 {
 		t.Fatalf("queue holds %d URLs for a limit of 3", counts.Found)
+	}
+}
+
+func TestFoundURLsSkipsMalformedLinks(t *testing.T) {
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Limit = 1
+		c.Client.Transport = crawler.FakeTransport{"https://example.com/": {Body: strings.Repeat(`<a href="https:///bad">Bad</a><a href="http://[::1">Bad</a>`, 100)}}
+	})
+	urls, err := c.FoundURLs(t.Context())
+	if err != nil || len(urls) != 1 {
+		t.Fatalf("collected %d URLs for a limit of 1: %v", len(urls), err)
 	}
 }

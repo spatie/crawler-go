@@ -438,9 +438,20 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 func (c *Crawler) FoundURLs(ctx context.Context) ([]CrawledURL, error) {
 	copy := *c
 	var urls []CrawledURL
+	requested := make(map[string]bool)
 	collector := Callbacks{
-		OnCrawled: func(r *Response, _ Progress) { urls = append(urls, CrawledURL{r.CrawlURL, r.Status}) },
+		OnWillCrawl: func(u CrawlURL) { requested[u.URL] = true },
+		OnCrawled: func(r *Response, _ Progress) {
+			delete(requested, r.URL)
+			urls = append(urls, CrawledURL{r.CrawlURL, r.Status})
+		},
 		OnFailed: func(f Failure, _ Progress) {
+			// Malformed links fail without a request, so neither Limit nor the
+			// queue's deduplication bounds them. Only requested URLs are kept.
+			if !requested[f.URL] {
+				return
+			}
+			delete(requested, f.URL)
 			status := 0
 			if f.Response != nil {
 				status = f.Response.Status
