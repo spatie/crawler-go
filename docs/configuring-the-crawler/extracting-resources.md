@@ -39,6 +39,8 @@ When using observers, the resource type is available through `Response.ResourceT
 
 Links and resources respect the `<base href>` tag. If a page contains `<base href="https://example.com/assets/">`, relative URLs resolve against that base instead of the page URL.
 
+Every relative URL repeats the base, so `LinkParser` resolves at most 8 MiB of URLs per page. Links and resources beyond that are skipped.
+
 ## Malformed URLs
 
 When the crawler encounters a malformed URL, such as `href="https:///invalid"`, it reports it through `OnFailed` or your observer. The error contains the reason the URL could not be parsed.

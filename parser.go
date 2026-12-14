@@ -12,6 +12,10 @@ import (
 	"golang.org/x/net/html"
 )
 
+// Every relative link repeats the base URL, so the URLs of a page can take far
+// more memory than the page itself. Links beyond this budget are skipped.
+const maxURLBytesPerPage = 8 * 1024 * 1024
+
 const maxLinkTextLength = 4000
 
 func parseDocument(b []byte) (*goquery.Document, error) {
@@ -40,6 +44,7 @@ func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, er
 	types := append([]ResourceType{Link}, p.ResourceTypes...)
 	var out []ExtractedURL
 	seen := make(map[string]bool)
+	remaining := maxURLBytesPerPage
 	for _, kind := range types {
 		selector := map[ResourceType]string{
 			Link:  "a[href], link[rel=next], link[rel=prev], link[hreflang]",
@@ -79,7 +84,7 @@ func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, er
 					text = text[:len(text)-1]
 				}
 			}
-			if raw == "" {
+			if raw == "" || remaining <= 0 {
 				return
 			}
 			e := ExtractedURL{URL: raw, LinkText: text, ResourceType: kind}
@@ -102,6 +107,7 @@ func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, er
 					e.URL = u.String()
 				}
 			}
+			remaining -= len(e.URL)
 			key := e.URL + "|" + string(kind)
 			if !seen[key] {
 				seen[key] = true

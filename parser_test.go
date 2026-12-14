@@ -1,7 +1,9 @@
 package crawler_test
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	crawler "github.com/spatie/crawler-go"
@@ -111,6 +113,19 @@ func TestInternalProfile(t *testing.T) {
 		if p.ShouldCrawl("https://evil.com.") {
 			t.Fatalf("base %q admitted a host ending in a dot", base)
 		}
+	}
+}
+
+func TestLinkParserBoundsMemory(t *testing.T) {
+	base := "https://example.com/" + strings.Repeat("x", 1024*1024) + "/"
+	var body strings.Builder
+	body.WriteString(`<base href="` + base + `">`)
+	for i := range 20 {
+		fmt.Fprintf(&body, `<a href="p%d">P</a>`, i)
+	}
+	urls, err := crawler.LinkParser{}.ExtractURLs([]byte(body.String()), "https://example.com/")
+	if err != nil || len(urls) == 0 || len(urls) >= 20 {
+		t.Fatalf("extracted %d URLs of 1 MiB each, err %v", len(urls), err)
 	}
 }
 
