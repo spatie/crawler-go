@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptrace"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -73,20 +74,9 @@ func (c *Crawler) request(ctx context.Context, u CrawlURL) (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header = c.config.Headers.Clone()
-	if req.Header == nil {
-		req.Header = make(http.Header)
-	}
-	if req.Header.Get("User-Agent") == "" {
-		req.Header.Set("User-Agent", c.config.UserAgent)
-	}
-	if len(c.config.QueryParameters) > 0 {
-		query := req.URL.Query()
-		for k, v := range c.config.QueryParameters {
-			query[k] = append([]string(nil), v...)
-		}
-		req.URL.RawQuery = query.Encode()
-	}
+	// A user agent is no secret, so every host receives it. The other headers
+	// and query parameters are added per hop by credentialTransport.
+	req.Header = http.Header{"User-Agent": {c.userAgent()}}
 	started := time.Now()
 	stats := TransferStatistics{}
 	var mu sync.Mutex
@@ -128,6 +118,7 @@ func (c *Crawler) request(ctx context.Context, u CrawlURL) (*Response, error) {
 	}
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
 	client := *c.config.Client
+	client.Transport = credentialTransport{client.Transport, c}
 	var redirects []string
 	check := client.CheckRedirect
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -165,6 +156,64 @@ func (c *Crawler) request(ctx context.Context, u CrawlURL) (*Response, error) {
 	r.Statistics = stats
 	mu.Unlock()
 	return r, err
+}
+
+// credentialTransport adds the configured headers and query parameters to each
+// request, including every redirect hop and robots.txt, whose URL belongs to
+// the crawled site. A linked or redirected host never receives them.
+type credentialTransport struct {
+	next http.RoundTripper
+	c    *Crawler
+}
+
+func (t credentialTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	next := t.next
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	cfg := t.c.config
+	if (len(cfg.Headers) == 0 && len(cfg.QueryParameters) == 0) || !t.c.mayReceiveCredentials(req.URL) {
+		return next.RoundTrip(req)
+	}
+	req = req.Clone(req.Context())
+	for k, v := range cfg.Headers {
+		if http.CanonicalHeaderKey(k) != "User-Agent" {
+			req.Header[http.CanonicalHeaderKey(k)] = append([]string(nil), v...)
+		}
+	}
+	if len(cfg.QueryParameters) > 0 {
+		query := req.URL.Query()
+		for k, v := range cfg.QueryParameters {
+			query[k] = append([]string(nil), v...)
+		}
+		req.URL.RawQuery = query.Encode()
+	}
+	return next.RoundTrip(req)
+}
+
+// mayReceiveCredentials admits the start URL's host, the hosts that an
+// InternalURLs profile adds with MatchWWW and IncludeSubdomains, and
+// CredentialHosts. An https crawl never sends credentials over http.
+func (c *Crawler) mayReceiveCredentials(u *url.URL) bool {
+	if strings.HasPrefix(c.baseURL, "https:") && !strings.EqualFold(u.Scheme, "https") {
+		return false
+	}
+	target := scopeURL(u.String())
+	if parsed, err := url.Parse(target); err == nil {
+		for _, host := range c.config.CredentialHosts {
+			if strings.EqualFold(host, parsed.Hostname()) {
+				return true
+			}
+		}
+	}
+	site := InternalURLs{BaseURL: c.baseURL}
+	switch p := c.config.Profile.(type) {
+	case InternalURLs:
+		site.MatchWWW, site.IncludeSubdomains = p.MatchWWW, p.IncludeSubdomains
+	case *InternalURLs:
+		site.MatchWWW, site.IncludeSubdomains = p.MatchWWW, p.IncludeSubdomains
+	}
+	return site.ShouldCrawl(target)
 }
 
 func (c *Crawler) mimeAllowed(contentType string) bool {

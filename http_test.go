@@ -106,3 +106,44 @@ func TestScopeChecksSeeTheNormalizedURL(t *testing.T) {
 		t.Fatalf("requested %v, want only the start URL and /public", paths)
 	}
 }
+
+func TestCredentialsOnlyGoToTheCrawledSite(t *testing.T) {
+	transport := &recordingTransport{fakes: crawler.FakeTransport{
+		"https://example.com/?key=secret": {Body: `<a href="https://other.example/">Other</a><a href="http://example.com/plain">Plain</a>` +
+			`<a href="/moved">Moved</a><a href="https://www.example.com/">WWW</a><a href="https://api.example/">API</a><a href="/page">Page</a>`},
+		"https://example.com/moved?key=secret": redirectTo("https://redirect.example/"),
+	}}
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.Client.Transport = transport
+		c.Profile = crawler.InternalURLs{BaseURL: "https://example.com", MatchWWW: true}
+		c.AlwaysCrawl = []string{"https://other.example/*", "http://example.com/*", "https://redirect.example/*", "https://api.example/*"}
+		c.CredentialHosts = []string{"API.example"}
+		c.Headers.Set("Authorization", "Bearer secret")
+		c.Headers.Set("User-Agent", "bot")
+		c.QueryParameters.Set("key", "secret")
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"example.com": true, "www.example.com": true, "api.example": true, "other.example": false, "redirect.example": false}
+	for host, credentials := range want {
+		requests := transport.requestsTo(host)
+		if len(requests) == 0 {
+			t.Fatalf("no request to %s", host)
+		}
+		for _, req := range requests {
+			plain := req.URL.Scheme == "http"
+			got := req.Header.Get("Authorization") == "Bearer secret" && req.URL.Query().Get("key") == "secret"
+			leaked := req.Header.Get("Authorization") != "" || req.URL.Query().Has("key")
+			if req.Header.Get("User-Agent") != "bot" {
+				t.Fatalf("%s lacks the user agent", req.URL)
+			}
+			if credentials && !plain && !got {
+				t.Fatalf("%s lacks credentials: %v", req.URL, req.Header)
+			}
+			if (!credentials || plain) && leaked {
+				t.Fatalf("%s received credentials: %v", req.URL, req.Header)
+			}
+		}
+	}
+}

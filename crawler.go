@@ -13,9 +13,13 @@ import (
 // Config callbacks passed to New modify defaults. Configure before Start and do
 // not mutate configuration, queues or observers concurrently with a crawl.
 type Config struct {
-	Client                *http.Client
-	Headers               http.Header
-	QueryParameters       url.Values
+	Client *http.Client
+	// Headers and QueryParameters are credentials: only the crawled site
+	// receives them. A User-Agent header goes to every host.
+	Headers         http.Header
+	QueryParameters url.Values
+	// CredentialHosts also receive Headers and QueryParameters.
+	CredentialHosts       []string
 	UserAgent             string
 	Concurrency           int
 	MaxDepth              int

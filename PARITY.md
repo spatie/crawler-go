@@ -15,6 +15,7 @@ PHP [spatie/crawler](https://github.com/spatie/crawler) v9 defines this port's b
 | Custom parser | `Parser`, `ParserFunc`, `LinkParser`, `SitemapParser` |
 | Resource discovery | Links, images, scripts, stylesheets and Open Graph images |
 | Request client options and middleware | `*http.Client`, `http.Transport`, `http.RoundTripper` |
+| Credentials for the crawled site only, `sendCredentialsToHosts` | `Headers`, `QueryParameters`, `CredentialHosts` |
 | Fulfilled and failed handler subclasses | `FulfilledHandler`, `FailedHandler`, optional `next` |
 | JavaScript renderer interface | `Renderer`, `RendererFunc`, `CloudflareRenderer` |
 | Fixed and adaptive throttles | `Throttle`, `FixedDelayThrottle`, `AdaptiveThrottle` |
@@ -40,6 +41,7 @@ Replacement tests exercise a real custom profile, queue type, parser, renderer, 
 - Queue JSON is a snapshot, not crash-safe storage or exactly-once result delivery. Reapply configuration and keep a queue tied to its seed in application storage. No SQLite dependency is added.
 - The response body always uses a bounded reader and retains the prefix, as the PHP source does. There is no separate streaming toggle. Read errors are failures rather than silently ignored partial reads.
 - HTTP 4xx/5xx consistently use failed callbacks, including fakes. Failed URL collection retains its original depth. Network failures have status 0.
+- Credentials are `Headers` (apart from `User-Agent`) and `QueryParameters`. They go to the start URL's host, to the hosts that an `InternalURLs` profile admits with `MatchWWW` and `IncludeSubdomains`, and to `CredentialHosts`, on every redirect hop and robots.txt request, never over `http` on an `https` crawl. There is no `cookies()` option: applications seed the jar and mark cookies of an `https` site `Secure` themselves.
 - The default Go client has a five-hop redirect cap. Go's cookie, proxy and sensitive-header redirect rules apply. Every redirect hop must pass the always/never patterns and the profile, otherwise the redirecting URL fails. Policies do not cover browser subresources.
 - Renderers are explicitly supplied. The core does not automatically install or run Browsershot. Applications can adapt their selected browser package without making HTTP-only users depend on it. Rendered HTML supplies document robots and extraction, while initial HTTP status, URL and statistics remain unchanged.
 - Parser and handler errors are returned by `Start`. Per-request HTTP, network and rendering errors go to observers. Backend errors are never silently discarded.
