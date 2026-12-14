@@ -11,6 +11,10 @@ You can limit how deep the crawler goes with `Config.MaxDepth`. A depth of 0 mea
 
 The depth of a page is the smallest number of links needed to reach it from the start URL. To guarantee this, the crawler waits for all requests of one depth to finish before it starts the requests of the next depth when a depth limit is set.
 
+## URL length
+
+Every queued URL is kept in memory until the crawl ends, so the crawl limits only bound the memory of a crawl when the length of a URL is bounded as well. URLs longer than 8192 bytes are not added to the queue, and a redirect to such a URL is not followed. The redirecting URL is reported as failed instead.
+
 ## Crawl and time limits
 
 | Option | Meaning |

@@ -198,6 +198,9 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 		return true, nil
 	}
 	add := func(u CrawlURL) error {
+		if len(u.URL) > maxURLLength {
+			return nil
+		}
 		// URLs already found fill the total limit, so this one would never be crawled.
 		if cfg.Limit >= 0 {
 			counts, e := q.Counts()
@@ -449,6 +452,10 @@ func (c *Crawler) FoundURLs(ctx context.Context) ([]CrawledURL, error) {
 	_, err := copy.Start(ctx)
 	return urls, err
 }
+
+// maxURLLength bounds the memory each queued URL takes, so the crawl limits
+// bound the memory of a crawl. RFC 9110 recommends supporting 8000 octets.
+const maxURLLength = 8192
 
 // inScope reports whether the always/never patterns and the profile admit a URL.
 // It also guards requests that bypass the queue, such as redirect hops. Checks

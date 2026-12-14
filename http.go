@@ -136,6 +136,9 @@ func (c *Crawler) request(ctx context.Context, u CrawlURL) (*Response, error) {
 		} else if len(via) >= 10 {
 			return &redirectError{}
 		}
+		if len(req.URL.String()) > maxURLLength {
+			return fmt.Errorf("redirect was not followed because its URL is longer than %d bytes", maxURLLength)
+		}
 		target := *req.URL
 		target.Fragment, target.RawFragment = "", ""
 		if !c.inScope(target.String()) {

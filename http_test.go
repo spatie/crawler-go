@@ -177,3 +177,28 @@ func TestCookieJarRefusesPublicSuffixes(t *testing.T) {
 		}
 	}
 }
+
+func TestURLsLongerThan8192BytesAreNotRequested(t *testing.T) {
+	long := "https://example.com/" + strings.Repeat("x", 8192)
+	transport := &recordingTransport{fakes: crawler.FakeTransport{
+		"https://example.com/":      {Body: `<a href="` + long + `">Long</a><a href="/moved">Moved</a>`},
+		"https://example.com/moved": redirectTo(long + "y"),
+	}}
+	var failed []string
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Client.Transport = transport
+		c.Observers = []crawler.Observer{crawler.Callbacks{OnFailed: func(f crawler.Failure, _ crawler.Progress) { failed = append(failed, f.URL) }}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range transport.requests {
+		if len(req.URL.String()) > 8192 {
+			t.Fatalf("requested a URL of %d bytes", len(req.URL.String()))
+		}
+	}
+	if strings.Join(failed, " ") != "https://example.com/moved" {
+		t.Fatalf("failures %v", failed)
+	}
+}
