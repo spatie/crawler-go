@@ -40,7 +40,7 @@ Replacement tests exercise a real custom profile, queue type, parser, renderer, 
 - Queue JSON is a snapshot, not crash-safe storage or exactly-once result delivery. Reapply configuration and keep a queue tied to its seed in application storage. No SQLite dependency is added.
 - The response body always uses a bounded reader and retains the prefix, as the PHP source does. There is no separate streaming toggle. Read errors are failures rather than silently ignored partial reads.
 - HTTP 4xx/5xx consistently use failed callbacks, including fakes. Failed URL collection retains its original depth. Network failures have status 0.
-- The default Go client has a five-hop redirect cap. Go's cookie, proxy and sensitive-header redirect rules apply. Policies do not cover redirect hops or browser subresources.
+- The default Go client has a five-hop redirect cap. Go's cookie, proxy and sensitive-header redirect rules apply. Every redirect hop must pass the always/never patterns and the profile, otherwise the redirecting URL fails. Policies do not cover browser subresources.
 - Renderers are explicitly supplied. The core does not automatically install or run Browsershot. Applications can adapt their selected browser package without making HTTP-only users depend on it. Rendered HTML supplies document robots and extraction, while initial HTTP status, URL and statistics remain unchanged.
 - Parser and handler errors are returned by `Start`. Per-request HTTP, network and rendering errors go to observers. Backend errors are never silently discarded.
 - DOM parsing is on demand and not cached by the response. Bytes are not charset-transcoded. Exact request-wire size and redirect-phase duration are unavailable, not fabricated.

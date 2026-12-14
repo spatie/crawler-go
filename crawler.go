@@ -174,7 +174,7 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 		if matches(cfg.AlwaysCrawl, u.URL) {
 			return true, nil
 		}
-		if matches(cfg.NeverCrawl, u.URL) || !cfg.Profile.ShouldCrawl(u.URL) {
+		if !c.inScope(u.URL) {
 			return false, nil
 		}
 		if !cfg.IgnoreRobots {
@@ -417,6 +417,15 @@ func (c *Crawler) FoundURLs(ctx context.Context) ([]CrawledURL, error) {
 	copy.config.Observers = append(append([]Observer{}, c.config.Observers...), collector)
 	_, err := copy.Start(ctx)
 	return urls, err
+}
+
+// inScope reports whether the always/never patterns and the profile admit a URL.
+// It also guards requests that bypass the queue, such as redirect hops.
+func (c *Crawler) inScope(raw string) bool {
+	if matches(c.config.AlwaysCrawl, raw) {
+		return true
+	}
+	return !matches(c.config.NeverCrawl, raw) && c.config.Profile.ShouldCrawl(raw)
 }
 
 func (c *Crawler) userAgent() string {

@@ -38,6 +38,8 @@ c.Client.Transport = crawler.FakeTransport{
 
 HTTP 4xx and 5xx responses go through `OnFailed`, just as real requests do.
 
+Faked redirects are followed under the same rule as real ones: a redirect to a URL outside the crawl scope is not followed, and the redirecting URL is reported as failed.
+
 ## Testing limits and finish reasons
 
 Set `MaxDepth = 1` to fetch the start URL and its direct links, but not grandchildren. Set `Limit = 1` and assert that `Start` returns `CrawlLimitReached`. `OnFinished` receives the same reason and final `Progress`.

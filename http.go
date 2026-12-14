@@ -3,6 +3,7 @@ package crawler
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -136,6 +137,11 @@ func (c *Crawler) request(ctx context.Context, u CrawlURL) (*Response, error) {
 			}
 		} else if len(via) >= 10 {
 			return &redirectError{}
+		}
+		target := *req.URL
+		target.Fragment, target.RawFragment = "", ""
+		if !c.inScope(target.String()) {
+			return fmt.Errorf("redirect to %s is not allowed by the crawl scope", target.String())
 		}
 		redirects = append(redirects, req.URL.String())
 		return nil

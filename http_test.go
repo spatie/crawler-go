@@ -1,0 +1,87 @@
+package crawler_test
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	crawler "github.com/spatie/crawler-go"
+)
+
+// recordingTransport serves fakes and records every request that reaches the network.
+type recordingTransport struct {
+	fakes    crawler.FakeTransport
+	mu       sync.Mutex
+	requests []*http.Request
+}
+
+func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.requests = append(r.requests, req.Clone(context.Background()))
+	r.mu.Unlock()
+	return r.fakes.RoundTrip(req)
+}
+
+func (r *recordingTransport) requestsTo(host string) []*http.Request {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*http.Request
+	for _, req := range r.requests {
+		if req.URL.Hostname() == host {
+			out = append(out, req)
+		}
+	}
+	return out
+}
+
+func redirectTo(location string) crawler.FakeResponse {
+	return crawler.FakeResponse{Status: http.StatusFound, Header: http.Header{"Location": {location}}}
+}
+
+func TestRedirectsStayInCrawlScope(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		configure func(*crawler.Config)
+		location  string
+	}{
+		{"profile", func(c *crawler.Config) { c.Profile = crawler.InternalURLs{BaseURL: "https://EXAMPLE.com"} }, "https://other.example/secret"},
+		{"never crawl", func(c *crawler.Config) { c.NeverCrawl = []string{"*/admin*"} }, "https://example.com/admin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			transport := &recordingTransport{fakes: crawler.FakeTransport{
+				"https://example.com/":       {Body: `<a href="/moved">Moved</a><a href="/inside">Inside</a>`},
+				"https://example.com/moved":  redirectTo(tc.location),
+				"https://example.com/inside": redirectTo("https://example.com/page"),
+				"https://example.com/page":   {Body: "Page"},
+			}}
+			var failed []crawler.Failure
+			var crawled []string
+			c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+				c.IgnoreRobots = true
+				c.Client.Transport = transport
+				c.Headers.Set("X-Api-Key", "secret")
+				tc.configure(c)
+				c.Observers = []crawler.Observer{crawler.Callbacks{
+					OnFailed:  func(f crawler.Failure, _ crawler.Progress) { failed = append(failed, f) },
+					OnCrawled: func(r *crawler.Response, _ crawler.Progress) { crawled = append(crawled, r.FinalURL) },
+				}}
+			})
+			if _, err := c.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for _, req := range transport.requests {
+				if req.URL.String() == tc.location {
+					t.Fatalf("followed a redirect out of scope to %s", req.URL)
+				}
+			}
+			if len(failed) != 1 || failed[0].URL != "https://example.com/moved" || !strings.Contains(failed[0].Err.Error(), "crawl scope") {
+				t.Fatalf("failures %+v", failed)
+			}
+			if !strings.Contains(strings.Join(crawled, " "), "https://example.com/page") {
+				t.Fatalf("in-scope redirect not followed: %v", crawled)
+			}
+		})
+	}
+}

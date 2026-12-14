@@ -95,7 +95,11 @@ The crawler uses Go's `http.Client` rather than Guzzle. You can replace `Config.
 
 ## Redirects
 
-The default client follows at most five redirects and records each destination. For no following:
+The default client follows at most five redirects and records each destination.
+
+A redirect is only followed when its target is within the crawl scope, just like a link to that URL would be: it must match an `AlwaysCrawl` pattern, or pass your profile (for example `InternalURLs`) and not match a `NeverCrawl` pattern. A redirect that leaves the scope is not requested. The redirecting URL is reported to `OnFailed` instead. If your site redirects between `example.com` and `www.example.com`, set `MatchWWW` on `InternalURLs`.
+
+For no following:
 
 ```go
 c.Client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
