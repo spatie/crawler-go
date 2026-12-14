@@ -147,3 +147,33 @@ func TestCredentialsOnlyGoToTheCrawledSite(t *testing.T) {
 		}
 	}
 }
+
+func TestCookieJarRefusesPublicSuffixes(t *testing.T) {
+	transport := &recordingTransport{fakes: crawler.FakeTransport{
+		"https://evil.co.uk/": {
+			Body:   `<a href="https://victim.co.uk/">Victim</a>`,
+			Header: http.Header{"Set-Cookie": {"planted=1; Domain=co.uk; Path=/", "own=1; Domain=evil.co.uk; Path=/"}},
+		},
+		"https://victim.co.uk/": {Body: `<a href="https://evil.co.uk/page">Back</a>`},
+	}}
+	c := newCrawler(t, "https://evil.co.uk", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Concurrency = 1
+		c.Client.Transport = transport
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range transport.requestsTo("victim.co.uk") {
+		if _, err := req.Cookie("planted"); err == nil {
+			t.Fatalf("cookie for public suffix sent to %s", req.URL)
+		}
+	}
+	for _, req := range transport.requestsTo("evil.co.uk") {
+		if req.URL.Path == "/page" {
+			if _, err := req.Cookie("own"); err != nil {
+				t.Fatal("a site's own cookie was not kept")
+			}
+		}
+	}
+}

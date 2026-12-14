@@ -79,7 +79,7 @@ if err != nil {
 c.Client.Jar.SetCookies(u, []*http.Cookie{{Name: "session_id", Value: "abc123", Secure: true}})
 ```
 
-The cookie jar applies domain, path and secure-cookie rules. Mark the cookies of an `https` site `Secure`, as above, so that the jar never sends them over plain `http`. Set `Client.Jar = nil` to disable persistence.
+The cookie jar applies domain, path and secure-cookie rules. Mark the cookies of an `https` site `Secure`, as above, so that the jar never sends them over plain `http`. Like a browser, the default jar refuses a cookie that a site sets for a public suffix, such as `Domain=co.uk`, so one site cannot plant cookies for all others. Set `Client.Jar = nil` to disable persistence.
 
 ## Query parameters
 

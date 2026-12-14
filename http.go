@@ -13,13 +13,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
-// NewHTTPClient returns an independent client with cookies, verified TLS,
+// NewHTTPClient returns an independent client with cookies that respect the
+// public suffix list, verified TLS,
 // a 10-second connection/request timeout and at most five redirect hops.
 // Customize its Transport for proxies, TLS, connection settings and middleware.
 func NewHTTPClient() *http.Client {
-	jar, _ := cookiejar.New(nil)
+	// Without a public suffix list the jar accepts Domain=co.uk, and every
+	// host of a crawl shares it, so one site could plant cookies for others.
+	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	return &http.Client{Transport: t, Jar: jar, Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, via []*http.Request) error {
