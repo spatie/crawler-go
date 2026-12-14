@@ -49,4 +49,6 @@ Here `renderHTML` is your application's browser or remote-service call. You can 
 
 ## Disabling JavaScript execution
 
+A redirect response that was not followed, for example because the redirect policy stops at it, is not rendered, because the browser would follow it anyway.
+
 Leave `Config.Renderer` nil to disable JavaScript execution. Only render trusted sites, or use a browser service with restricted network access.

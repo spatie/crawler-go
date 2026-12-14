@@ -548,3 +548,27 @@ func TestDepthLimitUsesShortestPathWithConcurrency(t *testing.T) {
 		t.Fatalf("page within the depth limit was skipped: %v", crawled)
 	}
 }
+
+func TestRendererSkipsRedirectsThatWereNotFollowed(t *testing.T) {
+	var rendered []string
+	var mu sync.Mutex
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Client.Transport = crawler.FakeTransport{"https://example.com/": {
+			Status: http.StatusFound, Body: "Moved", Header: http.Header{"Location": {"https://internal.example/"}},
+		}}
+		c.Client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		c.Renderer = crawler.RendererFunc(func(_ context.Context, u string) ([]byte, error) {
+			mu.Lock()
+			rendered = append(rendered, u)
+			mu.Unlock()
+			return []byte("rendered"), nil
+		})
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(rendered) != 0 {
+		t.Fatalf("rendered a redirect response: %v", rendered)
+	}
+}

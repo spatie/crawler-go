@@ -62,7 +62,9 @@ func (c *Crawler) fetch(ctx context.Context, u CrawlURL) (*Response, error) {
 	if r.Status >= 400 {
 		return r, &HTTPError{r}
 	}
-	if c.config.Renderer != nil && len(r.Body) > 0 {
+	// A redirect that reaches this point was deliberately not followed. A
+	// browser would follow it anyway, also to a URL outside the crawl scope.
+	if c.config.Renderer != nil && len(r.Body) > 0 && !r.IsRedirect() {
 		r.Body, err = c.config.Renderer.Render(ctx, u.URL)
 		if err != nil {
 			return r, err
