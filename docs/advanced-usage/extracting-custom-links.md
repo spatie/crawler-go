@@ -28,6 +28,8 @@ By default, `LinkParser` extracts anchors, next/previous links and hreflang elem
 
 Like PHP, link extraction skips non-HTTP(S) URLs and paths containing the case-sensitive substring `/tel:`. This path exclusion does not apply to extracted assets, query strings or percent-encoded colons.
 
+When `ExtractURLs` returns an error, that page is reported to `OnFailed` instead of `OnCrawled`, and the crawl continues. The built-in parsers return errors for documents they cannot parse, such as HTML nested more than 512 elements deep or malformed XML.
+
 Set `c.Parser = MyParser{}` to use your custom parser. Use `ParserFunc` for a function-based implementation.
 
 ## Crawling sitemaps

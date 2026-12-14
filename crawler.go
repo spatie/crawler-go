@@ -253,6 +253,15 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 			if len(r.Body) > 0 && !cfg.IgnoreRobots {
 				mayIndex, mayFollow = documentRobots(r.Header, r.Body)
 			}
+			var links []ExtractedURL
+			if mayFollow && len(r.Body) > 0 {
+				var e error
+				// A page whose links cannot be extracted, for example because it
+				// nests too deeply, fails on its own instead of stopping the crawl.
+				if links, e = cfg.Parser.ExtractURLs(r.Body, r.FinalURL); e != nil {
+					return notifyFailure(Failure{CrawlURL: r.CrawlURL, Err: fmt.Errorf("extract URLs: %w", e), Response: r, Statistics: r.Statistics})
+				}
+			}
 			if mayIndex {
 				crawled++
 				p, e := progress()
@@ -262,13 +271,6 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 				for _, o := range cfg.Observers {
 					o.Crawled(r, p)
 				}
-			}
-			if !mayFollow || len(r.Body) == 0 {
-				return nil
-			}
-			links, e := cfg.Parser.ExtractURLs(r.Body, r.FinalURL)
-			if e != nil {
-				return e
 			}
 			for _, link := range links {
 				kind := link.ResourceType

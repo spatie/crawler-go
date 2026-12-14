@@ -628,3 +628,28 @@ func TestFoundURLsSkipsMalformedLinks(t *testing.T) {
 		t.Fatalf("collected %d URLs for a limit of 1: %v", len(urls), err)
 	}
 }
+
+func TestParserErrorsFailOnlyTheirPage(t *testing.T) {
+	var failed []string
+	var crawled []string
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Concurrency = 1
+		c.Client.Transport = crawler.FakeTransport{
+			"https://example.com/":     {Body: `<a href="/deep">Deep</a><a href="/next">Next</a>`},
+			"https://example.com/deep": {Body: strings.Repeat("<div>", 1000) + `<a href="/x">X</a>`},
+			"https://example.com/next": {Body: "Next"},
+		}
+		c.Observers = []crawler.Observer{crawler.Callbacks{
+			OnFailed:  func(f crawler.Failure, _ crawler.Progress) { failed = append(failed, f.URL) },
+			OnCrawled: func(r *crawler.Response, _ crawler.Progress) { crawled = append(crawled, r.URL) },
+		}}
+	})
+	reason, err := c.Start(t.Context())
+	if err != nil || reason != crawler.Completed {
+		t.Fatalf("%s %v", reason, err)
+	}
+	if strings.Join(failed, " ") != "https://example.com/deep" || len(crawled) != 2 {
+		t.Fatalf("failed %v crawled %v", failed, crawled)
+	}
+}
