@@ -85,3 +85,24 @@ func TestRedirectsStayInCrawlScope(t *testing.T) {
 		})
 	}
 }
+
+func TestScopeChecksSeeTheNormalizedURL(t *testing.T) {
+	transport := &recordingTransport{fakes: crawler.FakeTransport{
+		"https://example.com/": {Body: `<a href="https://EXAMPLE.com:443/%61dmin">A</a><a href="https://example.com/x/%2E%2E/admin/">B</a><a href="/public">Public</a>`},
+	}}
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Client.Transport = transport
+		c.NeverCrawl = []string{"https://example.com/admin*"}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, req := range transport.requests {
+		paths = append(paths, req.URL.Path)
+	}
+	if strings.Join(paths, " ") != "/ /public" {
+		t.Fatalf("requested %v, want only the start URL and /public", paths)
+	}
+}

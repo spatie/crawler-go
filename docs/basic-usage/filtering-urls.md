@@ -64,6 +64,8 @@ UTF-8 matching follows PHP on glibc 2.41 with the `C.UTF-8` locale. A failed cha
 
 POSIX classes follow the reference's Unicode rules. For example, `[[:alpha:]]` matches `é`, `中` and the Arabic digit `١`, but `[[:digit:]]` matches only ASCII digits. `[[:punct:]]` also includes symbols such as emoji. Ranges retain the reference's restricted collation behavior. `[é-ë]` matches `ê`, but `[α-ω]` does not match `β`.
 
+Patterns, robots rules and your crawl profile see each URL in a normalized form, the way it is requested: the scheme and host in lower case, without user info, a fragment, a default port or dot segments, with a decimal IPv4 host written as dotted quad, an empty path written as `/`, and with percent-encoded letters, digits and `-._~` decoded. So `http://STATUS.example.com:80/%61dmin` is matched as `http://status.example.com/admin`. Other characters keep their spelling. Your observers still receive the URL as it was found.
+
 URLs longer than 1024 bytes match neither list, even with a `*` pattern. This is a byte limit, not a character limit. The crawl profile and robots rules still apply to those URLs.
 
 The matcher does not depend on the Go process's locale. Exact behavior across libc implementations or locales is not guaranteed. POSIX class membership uses Go's bundled Unicode tables, so newly assigned or reclassified characters can differ from PHP's libc tables. Malformed bracket patterns are best-effort compatible, with a known difference for unterminated negated ranges ending in `-`. See [PARITY.md](https://github.com/spatie/crawler-go/blob/main/PARITY.md#pattern-matching-reference-and-limitations) for the reference and limitations.

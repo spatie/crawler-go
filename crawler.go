@@ -171,14 +171,16 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 		if cfg.MaxDepth >= 0 && u.Depth > cfg.MaxDepth {
 			return false, nil
 		}
-		if matches(cfg.AlwaysCrawl, u.URL) {
+		target := scopeURL(u.URL)
+		if matches(cfg.AlwaysCrawl, target) {
 			return true, nil
 		}
-		if !c.inScope(u.URL) {
+		if !c.inScope(target) {
 			return false, nil
 		}
 		if !cfg.IgnoreRobots {
-			origin := parsed.Scheme + "://" + parsed.Host
+			normalized, _ := url.Parse(target)
+			origin := normalized.Scheme + "://" + normalized.Host
 			policy, ok := robots[origin]
 			if !ok {
 				policy, e = c.loadRobots(workCtx, origin)
@@ -187,7 +189,7 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 				}
 				robots[origin] = policy
 			}
-			return policy.Allows(u.URL, c.userAgent()), nil
+			return policy.Allows(target, c.userAgent()), nil
 		}
 		return true, nil
 	}
@@ -420,8 +422,10 @@ func (c *Crawler) FoundURLs(ctx context.Context) ([]CrawledURL, error) {
 }
 
 // inScope reports whether the always/never patterns and the profile admit a URL.
-// It also guards requests that bypass the queue, such as redirect hops.
+// It also guards requests that bypass the queue, such as redirect hops. Checks
+// see the normalized URL, while observers still receive the URL as found.
 func (c *Crawler) inScope(raw string) bool {
+	raw = scopeURL(raw)
 	if matches(c.config.AlwaysCrawl, raw) {
 		return true
 	}

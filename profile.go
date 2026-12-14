@@ -1,7 +1,9 @@
 package crawler
 
 import (
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -222,6 +224,96 @@ func matchClass(name string, value rune, wide bool) (bool, bool) {
 	default:
 		return false, false
 	}
+}
+
+// scopeURL is the spelling of a URL that scope checks judge. Requests reach the
+// same resource for an upper-case host, a default port, a decimal IPv4 host, a
+// percent-encoded unreserved character or dot segments, so patterns, profiles
+// and robots rules see the canonical form instead of the one a page wrote.
+func scopeURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return raw
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	if n, e := strconv.ParseUint(host, 10, 32); e == nil && strings.Trim(host, "0123456789") == "" {
+		host = netip.AddrFrom4([4]byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)}).String()
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port := u.Port(); port != "" && !(scheme == "https" && port == "443") && !(scheme == "http" && port == "80") {
+		host += ":" + port
+	}
+	// Keep the original spelling: EscapedPath would also escape non-ASCII characters.
+	path := u.RawPath
+	if path == "" {
+		path = u.EscapedPath()
+	}
+	path = removeDotSegments(normalizeEscapes(path))
+	if path == "" {
+		path = "/"
+	}
+	out := scheme + "://" + host + path
+	if u.RawQuery != "" || u.ForceQuery {
+		out += "?" + normalizeEscapes(u.RawQuery)
+	}
+	return out
+}
+
+// normalizeEscapes decodes percent-encoded unreserved characters and upper-cases other escapes.
+func normalizeEscapes(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			if n, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				c := byte(n)
+				if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+					b.WriteByte(c)
+				} else {
+					b.WriteString(strings.ToUpper(s[i : i+3]))
+				}
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// removeDotSegments follows RFC 3986 section 5.2.4.
+func removeDotSegments(in string) string {
+	out := ""
+	for in != "" {
+		switch {
+		case strings.HasPrefix(in, "../"):
+			in = in[3:]
+		case strings.HasPrefix(in, "./"):
+			in = in[2:]
+		case strings.HasPrefix(in, "/./"):
+			in = in[2:]
+		case in == "/.":
+			in = "/"
+		case strings.HasPrefix(in, "/../"), in == "/..":
+			in = "/" + strings.TrimPrefix(strings.TrimPrefix(in, "/.."), "/")
+			out = out[:max(0, strings.LastIndexByte(out, '/'))]
+		case in == "." || in == "..":
+			in = ""
+		default:
+			end := strings.IndexByte(in[1:], '/')
+			if end < 0 {
+				out, in = out+in, ""
+			} else {
+				out, in = out+in[:end+1], in[end+1:]
+			}
+		}
+	}
+	return out
 }
 
 func matches(patterns []string, u string) bool {
