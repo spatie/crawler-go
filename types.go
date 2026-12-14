@@ -173,6 +173,14 @@ type RendererFunc func(context.Context, string) ([]byte, error)
 
 func (f RendererFunc) Render(ctx context.Context, u string) ([]byte, error) { return f(ctx, u) }
 
+// FinalURLRenderer is a Renderer that also reports the URL its rendering ended
+// at, after redirects and script navigation. The crawler fails a page whose
+// final URL is outside the crawl scope and resolves links against it.
+type FinalURLRenderer interface {
+	Renderer
+	RenderFinalURL(context.Context, string) (body []byte, finalURL string, err error)
+}
+
 type Throttle interface {
 	Wait(context.Context) error
 	RecordResponseTime(time.Duration)

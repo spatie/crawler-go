@@ -127,10 +127,29 @@ func (c *Crawler) fetch(ctx context.Context, u CrawlURL) (*Response, error) {
 	// A redirect that reaches this point was deliberately not followed. A
 	// browser would follow it anyway, also to a URL outside the crawl scope.
 	if c.config.Renderer != nil && len(r.Body) > 0 && !r.IsRedirect() {
-		r.Body, err = c.config.Renderer.Render(ctx, u.URL)
+		var final string
+		if renderer, ok := c.config.Renderer.(FinalURLRenderer); ok {
+			r.Body, final, err = renderer.RenderFinalURL(ctx, u.URL)
+		} else {
+			r.Body, err = c.config.Renderer.Render(ctx, u.URL)
+		}
 		r.rendered = true
 		if err != nil {
 			return r, err
+		}
+		if final != "" {
+			// The renderer loads the URL on its own, so a redirect or a script can
+			// take it to a page the crawler would not have requested. Such a page
+			// is held to the same scope as a redirect the crawler follows.
+			f, e := url.Parse(final)
+			if e != nil || (f.Scheme != "http" && f.Scheme != "https") || f.Hostname() == "" {
+				return r, fmt.Errorf("rendering ended at an invalid URL %q", final)
+			}
+			f.Fragment, f.RawFragment = "", ""
+			if !c.inScope(f.String()) {
+				return r, fmt.Errorf("rendering ended outside of the crawl scope at %s", f)
+			}
+			r.FinalURL = f.String()
 		}
 		if int64(len(r.Body)) > c.config.MaxResponseSize {
 			r.Body = r.Body[:c.config.MaxResponseSize]

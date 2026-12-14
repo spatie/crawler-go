@@ -653,3 +653,46 @@ func TestParserErrorsFailOnlyTheirPage(t *testing.T) {
 		t.Fatalf("failed %v crawled %v", failed, crawled)
 	}
 }
+
+func TestRenderedPagesStayInCrawlScope(t *testing.T) {
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		json.NewDecoder(r.Body).Decode(&payload)
+		switch payload["url"] {
+		case "https://example.com/":
+			fmt.Fprint(w, `{"content":"<a href=\"/away\">A</a><a href=\"/moved\">M</a>","url":"https://example.com/#top"}`)
+		case "https://example.com/away":
+			fmt.Fprint(w, `{"content":"<a href=\"/secret\">S</a>","url":"https://internal.example/"}`)
+		default:
+			fmt.Fprint(w, `{"content":"<a href=\"next\">N</a>","url":"https://example.com/new/"}`)
+		}
+	}))
+	defer endpoint.Close()
+	var failed, crawled []string
+	var mu sync.Mutex
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Profile = crawler.InternalURLs{BaseURL: "https://example.com"}
+		c.MaxDepth = 2
+		c.Client.Transport = crawler.FakeTransport{
+			"https://example.com/": {Body: "page"}, "https://example.com/away": {Body: "page"},
+			"https://example.com/moved": {Body: "page"}, "https://example.com/new/next": {Body: "page"},
+		}
+		c.Renderer = crawler.CloudflareRenderer{Endpoint: endpoint.URL}
+		c.Observers = []crawler.Observer{crawler.Callbacks{
+			OnFailed: func(f crawler.Failure, _ crawler.Progress) { mu.Lock(); failed = append(failed, f.URL); mu.Unlock() },
+			OnCrawled: func(r *crawler.Response, _ crawler.Progress) {
+				mu.Lock()
+				crawled = append(crawled, r.URL)
+				mu.Unlock()
+			},
+		}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(crawled)
+	if strings.Join(failed, " ") != "https://example.com/away" || strings.Join(crawled, " ") != "https://example.com/ https://example.com/moved https://example.com/new/next" {
+		t.Fatalf("failed %v crawled %v", failed, crawled)
+	}
+}
