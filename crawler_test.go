@@ -572,3 +572,26 @@ func TestRendererSkipsRedirectsThatWereNotFollowed(t *testing.T) {
 		t.Fatalf("rendered a redirect response: %v", rendered)
 	}
 }
+
+func TestRobotsTxtIsCappedAtALineBoundary(t *testing.T) {
+	head := "User-agent: *\nDisallow: /early\n"
+	// The second rule crosses 2 MiB, where an earlier cap cut it to "Disallow: /".
+	padding := "#" + strings.Repeat("x", 2*1024*1024-len(head)-len("Disallow: /")-2) + "\n"
+	var crawled []string
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.Concurrency = 1
+		c.Client.Transport = crawler.FakeTransport{
+			"https://example.com/robots.txt": {Body: head + padding + "Disallow: /blocked\n", Header: http.Header{"Content-Type": {"text/plain"}}},
+			"https://example.com/":           {Body: `<a href="/early">Early</a><a href="/other">Other</a>`},
+			"https://example.com/early":      {Body: "Early"},
+			"https://example.com/other":      {Body: "Other"},
+		}
+		c.Observers = []crawler.Observer{crawler.Callbacks{OnCrawled: func(r *crawler.Response, _ crawler.Progress) { crawled = append(crawled, r.URL) }}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(crawled, " "); got != "https://example.com/ https://example.com/other" {
+		t.Fatalf("crawled %s", got)
+	}
+}
