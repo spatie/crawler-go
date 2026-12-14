@@ -198,6 +198,16 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 		return true, nil
 	}
 	add := func(u CrawlURL) error {
+		// URLs already found fill the total limit, so this one would never be crawled.
+		if cfg.Limit >= 0 {
+			counts, e := q.Counts()
+			if e != nil {
+				return e
+			}
+			if counts.Found >= cfg.Limit {
+				return nil
+			}
+		}
 		ok, e := allowed(u)
 		if e != nil {
 			return e

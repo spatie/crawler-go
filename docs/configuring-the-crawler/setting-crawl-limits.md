@@ -32,6 +32,8 @@ c.LimitPerExecution = 5
 
 Reusing `queue` processes up to five URLs on the first execution, up to five on the second, and no more after the total reaches ten.
 
+The total limit also caps the crawl queue. Once the URLs found so far fill it, newly found URLs are no longer added, because they would never be crawled.
+
 ## Using the current crawl limit
 
 Set `LimitPerExecution` without a total `Limit` to process a fixed number of URLs with each execution. This is useful when [crawling across requests](/docs/crawler-go/v1/advanced-usage/crawling-across-requests).

@@ -159,7 +159,7 @@ func TestLimitsAndJSONResume(t *testing.T) {
 		t.Fatalf("refetched %v %v", visited, err)
 	}
 	counts, _ := queue.Counts()
-	if counts.Processed != 3 || counts.Pending != 1 {
+	if counts.Processed != 3 || counts.Pending != 0 {
 		t.Fatalf("%+v", counts)
 	}
 }
@@ -593,5 +593,26 @@ func TestRobotsTxtIsCappedAtALineBoundary(t *testing.T) {
 	}
 	if got := strings.Join(crawled, " "); got != "https://example.com/ https://example.com/other" {
 		t.Fatalf("crawled %s", got)
+	}
+}
+
+func TestLimitCapsTheQueue(t *testing.T) {
+	var links strings.Builder
+	for i := range 1000 {
+		fmt.Fprintf(&links, `<a href="/%d">%d</a>`, i, i)
+	}
+	queue := crawler.NewMemoryQueue()
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Queue = queue
+		c.Limit = 3
+		c.LimitPerExecution = 1
+		c.Client.Transport = crawler.FakeTransport{"https://example.com/": {Body: links.String()}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if counts, _ := queue.Counts(); counts.Found != 3 {
+		t.Fatalf("queue holds %d URLs for a limit of 3", counts.Found)
 	}
 }
