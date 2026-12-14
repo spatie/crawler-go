@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -502,5 +503,48 @@ func TestCloudflareRenderer(t *testing.T) {
 				t.Fatalf("%q %v", got, err)
 			}
 		})
+	}
+}
+
+// delayTransport answers the listed paths only after the given delay.
+type delayTransport struct {
+	next   http.RoundTripper
+	delays map[string]time.Duration
+}
+
+func (d delayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if delay := d.delays[req.URL.Path]; delay > 0 {
+		time.Sleep(delay)
+	}
+	return d.next.RoundTrip(req)
+}
+
+func TestDepthLimitUsesShortestPathWithConcurrency(t *testing.T) {
+	// /x is linked from /slow at depth 2 and from /fast/deep at depth 3.
+	var crawled []string
+	var mu sync.Mutex
+	c := newCrawler(t, "https://example.com", func(c *crawler.Config) {
+		c.IgnoreRobots = true
+		c.Concurrency = 10
+		c.MaxDepth = 3
+		c.Client.Transport = delayTransport{crawler.FakeTransport{
+			"https://example.com/":          {Body: `<a href="/fast">Fast</a><a href="/slow">Slow</a>`},
+			"https://example.com/fast":      {Body: `<a href="/fast/deep">Deep</a>`},
+			"https://example.com/fast/deep": {Body: `<a href="/x">X</a>`},
+			"https://example.com/slow":      {Body: `<a href="/x">X</a>`},
+			"https://example.com/x":         {Body: `<a href="/x/child">Child</a>`},
+			"https://example.com/x/child":   {Body: "Child"},
+		}, map[string]time.Duration{"/slow": 200 * time.Millisecond}}
+		c.Observers = []crawler.Observer{crawler.Callbacks{OnCrawled: func(r *crawler.Response, _ crawler.Progress) {
+			mu.Lock()
+			crawled = append(crawled, r.URL)
+			mu.Unlock()
+		}}}
+	})
+	if _, err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(crawled, " "), "https://example.com/x/child") {
+		t.Fatalf("page within the depth limit was skipped: %v", crawled)
 	}
 }

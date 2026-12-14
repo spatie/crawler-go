@@ -9,6 +9,8 @@ By default, the crawler continues until it has crawled every page it can find. T
 
 You can limit how deep the crawler goes with `Config.MaxDepth`. A depth of 0 means only the start URL is crawled. A depth of 1 also includes pages it links to, and so on. The default is -1, meaning unlimited.
 
+The depth of a page is the smallest number of links needed to reach it from the start URL. To guarantee this, the crawler waits for all requests of one depth to finish before it starts the requests of the next depth when a depth limit is set.
+
 ## Crawl and time limits
 
 | Option | Meaning |

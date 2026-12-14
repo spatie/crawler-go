@@ -34,4 +34,6 @@ For very large sites, you may want to store the queue elsewhere, for example in 
 
 `Add` stores unseen URLs. `Claim` reserves a pending URL, `Complete` marks it processed, and `Release` returns it to pending. `Counts` supplies [progress statistics](/docs/crawler-go/v1/basic-usage/tracking-progress). `Elapsed` and `AddElapsed` keep track of total crawl time.
 
+`Claim` should return the pending URLs in the order they were added, like `MemoryQueue` does, and a released URL should be claimed again before later ones. The [depth limit](/docs/crawler-go/v1/configuring-the-crawler/setting-crawl-limits) relies on this order to crawl a site one depth at a time.
+
 Only one crawl may use a queue at a time. A persistent implementation is responsible for recovering unfinished claims after a process crash.

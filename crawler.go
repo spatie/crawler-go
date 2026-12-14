@@ -212,6 +212,7 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 	}
 	results := make(chan crawlResult, cfg.Concurrency)
 	active := 0
+	poolDepth := 0
 	stopping := false
 	reason = Completed
 	notifyFailure := func(f Failure) error {
@@ -313,6 +314,20 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 			}
 			if !ok {
 				break
+			}
+			// A URL keeps the depth of its first discovery. With a depth limit that
+			// must be its shortest path, so a deeper URL only starts once every
+			// shallower request has been handled and its links are queued.
+			if cfg.MaxDepth >= 0 {
+				if active == 0 {
+					poolDepth = u.Depth
+				} else if u.Depth > poolDepth {
+					if e = q.Release(u); e != nil {
+						err = e
+						stopping = true
+					}
+					break
+				}
 			}
 			ok, e = allowed(u)
 			if e != nil {
