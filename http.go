@@ -128,6 +128,7 @@ func (c *Crawler) fetch(ctx context.Context, u CrawlURL) (*Response, error) {
 	// browser would follow it anyway, also to a URL outside the crawl scope.
 	if c.config.Renderer != nil && len(r.Body) > 0 && !r.IsRedirect() {
 		r.Body, err = c.config.Renderer.Render(ctx, u.URL)
+		r.rendered = true
 		if err != nil {
 			return r, err
 		}

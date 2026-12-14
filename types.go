@@ -73,12 +73,21 @@ type Response struct {
 	FinalURL        string
 	RedirectHistory []string
 	Statistics      TransferStatistics
+	rendered        bool
 }
 
 func (r *Response) IsSuccessful() bool              { return r.Status >= 200 && r.Status < 300 }
 func (r *Response) IsRedirect() bool                { return r.Status >= 300 && r.Status < 400 }
 func (r *Response) WasRedirected() bool             { return len(r.RedirectHistory) != 0 }
-func (r *Response) DOM() (*goquery.Document, error) { return parseDocument(r.Body) }
+func (r *Response) DOM() (*goquery.Document, error) { return parseDocument(r.Body, r.contentType()) }
+
+// contentType describes the body: a renderer writes out the browser's DOM as HTML.
+func (r *Response) contentType() string {
+	if r.rendered {
+		return "text/html; charset=utf-8"
+	}
+	return r.Header.Get("Content-Type")
+}
 
 type CrawledURL struct {
 	CrawlURL

@@ -18,17 +18,61 @@ const maxURLBytesPerPage = 8 * 1024 * 1024
 
 const maxLinkTextLength = 4000
 
-func parseDocument(b []byte) (*goquery.Document, error) {
+// parseDocument parses a response body as HTML. HTML has no CDATA sections,
+// so the escaped text inside them would become elements, such as links. In an
+// XML document, recognized by its media type or its declaration, CDATA
+// sections are therefore turned into the escaped text they stand for.
+func parseDocument(b []byte, contentType string) (*goquery.Document, error) {
+	if isXML(b, contentType) {
+		b = escapeCDATA(b)
+	}
 	return goquery.NewDocumentFromReader(bytes.NewReader(b))
+}
+
+// isXML recognizes XML by its media type, apart from XHTML, which is often
+// served for HTML parsers too, or by its declaration after a byte order mark
+// or whitespace.
+func isXML(b []byte, contentType string) bool {
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	if mediaType == "application/xml" || mediaType == "text/xml" || (strings.HasSuffix(mediaType, "+xml") && mediaType != "application/xhtml+xml") {
+		return true
+	}
+	return bytes.HasPrefix(bytes.TrimLeft(bytes.TrimPrefix(b, []byte("\xEF\xBB\xBF")), " \t\r\n"), []byte("<?xml"))
+}
+
+func escapeCDATA(b []byte) []byte {
+	start, end := []byte("<![CDATA["), []byte("]]>")
+	if !bytes.Contains(b, start) {
+		return b
+	}
+	var out bytes.Buffer
+	for {
+		i := bytes.Index(b, start)
+		if i < 0 {
+			out.Write(b)
+			return out.Bytes()
+		}
+		out.Write(b[:i])
+		b = b[i+len(start):]
+		j := bytes.Index(b, end)
+		if j < 0 {
+			j = len(b)
+		}
+		out.WriteString(html.EscapeString(string(b[:j])))
+		b = b[min(len(b), j+len(end)):]
+	}
 }
 
 type LinkParser struct {
 	FollowNofollow bool
 	ResourceTypes  []ResourceType
+	// contentType is the Content-Type of the response, set by the crawler.
+	contentType string
 }
 
 func (p LinkParser) ExtractURLs(body []byte, baseURL string) ([]ExtractedURL, error) {
-	doc, err := parseDocument(body)
+	doc, err := parseDocument(body, p.contentType)
 	if err != nil {
 		return nil, err
 	}

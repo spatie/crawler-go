@@ -258,7 +258,17 @@ func (c *Crawler) Start(ctx context.Context) (reason FinishReason, err error) {
 				var e error
 				// A page whose links cannot be extracted, for example because it
 				// nests too deeply, fails on its own instead of stopping the crawl.
-				if links, e = cfg.Parser.ExtractURLs(r.Body, r.FinalURL); e != nil {
+				parser := cfg.Parser
+				switch p := parser.(type) {
+				case LinkParser:
+					p.contentType = r.contentType()
+					parser = p
+				case *LinkParser:
+					copy := *p
+					copy.contentType = r.contentType()
+					parser = copy
+				}
+				if links, e = parser.ExtractURLs(r.Body, r.FinalURL); e != nil {
 					return notifyFailure(Failure{CrawlURL: r.CrawlURL, Err: fmt.Errorf("extract URLs: %w", e), Response: r, Statistics: r.Statistics})
 				}
 			}
