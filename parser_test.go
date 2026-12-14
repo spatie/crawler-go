@@ -106,4 +106,10 @@ func TestInternalProfile(t *testing.T) {
 			t.Fatalf("%+v got %t", tc, got)
 		}
 	}
+	for _, base := range []string{"", "not a url", "https://www."} {
+		p := crawler.InternalURLs{BaseURL: base, MatchWWW: true, IncludeSubdomains: true}
+		if p.ShouldCrawl("https://evil.com.") {
+			t.Fatalf("base %q admitted a host ending in a dot", base)
+		}
+	}
 }

@@ -29,6 +29,10 @@ func (p InternalURLs) ShouldCrawl(raw string) bool {
 		return false
 	}
 	base, host := strings.ToLower(b.Hostname()), strings.ToLower(u.Hostname())
+	// Without a base host every host ending in "." would count as a subdomain.
+	if strings.TrimPrefix(base, "www.") == "" {
+		return false
+	}
 	if host == base {
 		return true
 	}
