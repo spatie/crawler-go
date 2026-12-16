@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/PuerkitoBio/goquery v1.14.0
-	github.com/spatie/robots-txt-go v0.1.0
+	github.com/spatie/robots-txt-go v0.1.1
 	golang.org/x/net v0.62.0
 )
 
