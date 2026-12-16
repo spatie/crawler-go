@@ -19,7 +19,7 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 Requires Go 1.27 or newer.
 
 ```sh
-go get github.com/spatie/crawler-go@v0.1.2
+go get github.com/spatie/crawler-go@v0.1.5
 ```
 
 ## Usage
